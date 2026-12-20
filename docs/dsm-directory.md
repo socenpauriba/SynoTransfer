@@ -55,4 +55,4 @@ Si la llista falta, és invàlida o té més de 45 minuts, es bloqueja l’accé
 
 Per tornar al mode manual, atura l’exportació, retira només `nas.directory` i reinicia `app` quan no hi hagi activitat. Només els comptes habilitats de `team` podran entrar. Elimina la llista privada quan ja no et calgui.
 
-[Synology documenta els identificadors reservats de DSM](https://kb.synology.com/en-us/DSM/tutorial/UID_GID_reserved_by_Synology). El format de sortida de `synouser --enum local` i `synouser --get` pot variar segons la versió. Repeteix la comprovació després d’actualitzar DSM.
+El programa llegeix els noms i identificadors del [directori local del sistema](https://docs.python.org/3/library/pwd.html#pwd.getpwall) i els contrasta amb `synouser --get`. [Synology documenta els identificadors reservats de DSM](https://kb.synology.com/en-us/DSM/tutorial/UID_GID_reserved_by_Synology). Repeteix la comprovació després d’actualitzar DSM, perquè el format de la fitxa de cada compte pot variar.

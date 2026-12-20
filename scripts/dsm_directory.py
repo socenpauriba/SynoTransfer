@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import stat
 import subprocess
@@ -73,7 +74,7 @@ def parse_record(account, text, excluded_groups):
             check(k not in fields)
             fields[k] = field[2]
             continue
-        group = re.fullmatch(r"\s*\((\d+)\)\s+(.+?)\s*", line)
+        group = re.fullmatch(r"\s*\(\s*(\d+)\s*\)\s+(.+?)\s*", line)
         if group:
             gid = int(group[1])
             check(gid not in group_ids)
@@ -124,10 +125,13 @@ def collect(config):
     uids = set()
     started = time.monotonic()
     generated = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    for line in synouser("--enum", "local").splitlines():
-        if not line.strip():
+    # DSM releases differ in the human-readable headings, padding and
+    # numbering used by synouser --enum. Read only the account name and UID
+    # from the host's structured account list. DSM must confirm both.
+    for local in pwd.getpwall():
+        if not 1026 <= local.pw_uid <= 20000:
             continue
-        account = name(line)
+        account = name(local.pw_name)
         check(key(account) not in seen, "Hi ha noms de compte duplicats.")
         seen.add(key(account))
         if key(account) in excluded:
@@ -135,6 +139,7 @@ def collect(config):
         check(time.monotonic() - started < 600, "S’ha esgotat el temps per llegir els comptes.")
         record = parse_record(account, synouser("--get", account), groups)
         if record:
+            check(record["uid"] == local.pw_uid, "L’identificador del compte ha canviat durant la lectura.")
             check(record["uid"] not in uids, "Hi ha identificadors locals duplicats.")
             uids.add(record["uid"])
             accounts.append(record)

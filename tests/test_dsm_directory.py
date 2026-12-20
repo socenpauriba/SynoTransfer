@@ -2,8 +2,10 @@ import io
 import json
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
+import re
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -63,20 +65,25 @@ class Directory(unittest.TestCase):
         self.assertNotIn("shell", kwargs)
         self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
         self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
-        if command[1:] == ["--enum", "local"]:
-            data = "\n".join(["admin", "guest", "SVC", "retired", "Backup", *self.accounts]) + "\n"
-        else:
-            self.assertEqual(command[1], "--get")
-            self.assertEqual(len(command), 3)
-            self.assertIn(command[2], self.accounts)
-            data = self.accounts[command[2]]
+        self.assertEqual(command[1], "--get")
+        self.assertEqual(len(command), 3)
+        self.assertIn(command[2], self.accounts)
+        data = self.accounts[command[2]]
         return subprocess.CompletedProcess(command, 0, stdout=data.encode())
+
+    def local_records(self):
+        names = {"admin": 1024, "guest": 1025, "SVC": 1200, "retired": 1201, "Backup": 1202}
+        for user, data in self.accounts.items():
+            match = re.search(r"User uid\s*:\s*\[(\d+)\]", data)
+            names[user] = int(match[1]) if match else 1500
+        return [SimpleNamespace(pw_name=u, pw_uid=i) for u, i in names.items()]
 
     def invoke(self, *args):
         messages = io.StringIO()
         with (
             patch("sys.argv", ["dsm_directory.py", str(self.path), *args]),
             patch.object(directory.subprocess, "run", self.run_cli),
+            patch.object(directory.pwd, "getpwall", self.local_records),
             redirect_stdout(messages),
             redirect_stderr(messages),
         ):
@@ -121,6 +128,18 @@ class Directory(unittest.TestCase):
             self.assertEqual(self.invoke(), 1)
         self.assertEqual(set(self.root.iterdir()), {self.snapshot, self.path})
         self.assertEqual(self.snapshot.read_bytes(), original)
+
+    def test_uid_changed_between_enumeration_and_get(self):
+        records = self.local_records()
+        next(u for u in records if u.pw_name == "editor").pw_uid += 500
+        with patch.object(self, "local_records", return_value=records):
+            self.assertEqual(self.invoke(), 1)
+        self.assertFalse(self.snapshot.exists())
+
+    def test_group_ids_with_padding(self):
+        self.accounts["Joana Ferré"] = record("Joana Ferré", 1071, "(  100) users\n( 2000 ) Disseny")
+        self.assertEqual(self.invoke(), 0)
+        self.assertEqual(json.loads(self.snapshot.read_bytes())["users"][1]["groups"], ["users", "Disseny"])
 
     def test_disabled_administrator_blocks_initial_activation_only(self):
         self.accounts["editor"] = record("editor", 1066, expired="1")

@@ -55,4 +55,4 @@ A missing, invalid or more than 45-minute-old snapshot blocks dashboard access a
 
 To return to manual access, stop the export, remove only `nas.directory` and restart `app` when idle. Only enabled `team` accounts will be able to sign in. Remove the private snapshot when you no longer need it.
 
-See [Synology’s reserved DSM identifiers](https://kb.synology.com/en-us/DSM/tutorial/UID_GID_reserved_by_Synology). Output from `synouser --enum local` and `synouser --get` may vary between DSM releases. Repeat the checks after upgrading DSM.
+The exporter reads names and IDs from the [local system account list](https://docs.python.org/3/library/pwd.html#pwd.getpwall) and checks each against `synouser --get`. See [Synology’s reserved DSM identifiers](https://kb.synology.com/en-us/DSM/tutorial/UID_GID_reserved_by_Synology). Account details may be formatted differently across DSM releases. Repeat the checks after upgrading DSM.
