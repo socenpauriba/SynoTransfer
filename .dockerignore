@@ -127,6 +127,7 @@
 !scripts/compose
 !scripts/configure.py
 !scripts/distribute.py
+!scripts/export-images.sh
 !scripts/readme.cjs
 !scripts/sandbox.py
 !scripts/update.py
