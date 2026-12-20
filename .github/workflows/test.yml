@@ -1,6 +1,9 @@
-name: Proves de SynoTransfer
+name: SynoTransfer
 on:
   pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
   push:
     branches: [main]
 
@@ -9,6 +12,7 @@ permissions:
 
 jobs:
   beta:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -34,10 +38,10 @@ jobs:
       GOTOOLCHAIN: local
       ST_LIVE_METADATA: "0"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -74,3 +78,140 @@ jobs:
           docker cp "$id:/synotransfer-source.tar.gz" .local/container-sources.tar.gz
           docker rm "$id"
           cmp synotransfer-source.tar.gz .local/container-sources.tar.gz
+
+  publish:
+    needs: beta
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: synotransfer-main-image
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Identifica el codi i les migracions
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          version=$(sed -n 's/^const version = "\([^"]*\)"$/\1/p' config.go)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "SCHEMA=$(sha256sum migrations/*.sql | sha256sum | cut -d' ' -f1)" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Construeix la imatge del commit
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+            io.synotransfer.schema=${{ env.SCHEMA }}
+      - name: Executa les dues arquitectures i comprova el codi corresponent
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            ref="$IMAGE@$DIGEST"
+            docker pull --platform "linux/$arch" "$ref"
+            docker run --rm --network none --platform "linux/$arch" "$ref" languages
+            test "$(docker run --rm --network none --platform "linux/$arch" "$ref" version)" = "$VERSION"
+            id=$(docker create --platform "linux/$arch" "$ref")
+            docker cp "$id:/synotransfer-source.tar.gz" "$RUNNER_TEMP/$arch.tar.gz"
+            docker rm "$id"
+            cp "$RUNNER_TEMP/$arch.tar.gz" synotransfer-source.tar.gz
+            python3 -B scripts/check_source.py
+          done
+          cmp "$RUNNER_TEMP/amd64.tar.gz" "$RUNNER_TEMP/arm64.tar.gz"
+      - name: Publica el canvi validat si encara és al capdavant de main
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
+            echo "Un commit posterior ja ha entrat a main." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          docker buildx imagetools create --tag "$IMAGE:main" "$IMAGE@$DIGEST"
+          docker buildx imagetools inspect "$IMAGE:main" --raw > "$RUNNER_TEMP/manifest.json"
+          echo "${DIGEST#sha256:}  $RUNNER_TEMP/manifest.json" | sha256sum -c -
+          printf '`%s:main`\n\n`%s@%s`\n' "$IMAGE" "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Comprova que la versió correspon a un commit validat a main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^const version = "\([^"]*\)"$/\1/p' config.go)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          test "$GITHUB_REF_NAME" = "v$version"
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=main&head_sha=$GITHUB_SHA&status=success" \
+            --jq '[.workflow_runs[] | select(.event=="push" or .event=="workflow_dispatch")] | length')
+          test "$runs" -gt 0
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Etiqueta la mateixa imatge i adjunta els paquets de Docker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA" --raw > "$RUNNER_TEMP/manifest.json"
+          digest="sha256:$(sha256sum "$RUNNER_TEMP/manifest.json" | cut -d' ' -f1)"
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" --raw > "$RUNNER_TEMP/version.json" 2>/dev/null; then
+            cmp "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/version.json"
+          fi
+          mkdir -p "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          for arch in amd64 arm64; do
+            docker pull --platform "linux/$arch" "$IMAGE@$digest"
+            name="synotransfer:$VERSION-$arch"
+            id=$(docker create --platform "linux/$arch" "$IMAGE@$digest")
+            test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$id")" = "$GITHUB_SHA"
+            docker cp "$id:/synotransfer-source.tar.gz" synotransfer-source.tar.gz
+            docker tag "$(docker inspect -f '{{.Image}}' "$id")" "$name"
+            docker rm "$id"
+            docker save "$name" | gzip -n > "synotransfer-$VERSION-docker-linux-$arch.tar.gz"
+          done
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$digest"
+          docker buildx imagetools inspect "$IMAGE:$VERSION" --raw > "$RUNNER_TEMP/version.json"
+          cmp "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/version.json"
+          printf '%s@%s\n' "$IMAGE" "$digest" > image.txt
+          sha256sum *.tar.gz image.txt > SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" *.tar.gz image.txt SHA256SUMS

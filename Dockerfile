@@ -1,11 +1,13 @@
 # syntax=docker/dockerfile:1
-FROM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOTELEMETRY=off
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 COPY . ./
-RUN go run ./cmd/source && go build -mod=readonly -trimpath -buildvcs=false -o /synotransfer . && /synotransfer languages
+RUN go run ./cmd/source
+ARG TARGETOS TARGETARCH
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath -buildvcs=false -o /synotransfer .
 
 FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
