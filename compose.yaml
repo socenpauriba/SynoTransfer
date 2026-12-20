@@ -1,0 +1,81 @@
+name: synotransfer
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [database]
+    environment:
+      POSTGRES_DB: synotransfer
+      POSTGRES_USER: bootstrap
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets: [postgres, role]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - type: bind
+        source: ./deploy/01-init.sql
+        target: /docker-entrypoint-initdb.d/01-init.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "bootstrap", "-d", "synotransfer"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    stop_grace_period: 60s
+    shm_size: 128m
+    logging: &logs
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  app:
+    build: .
+    image: synotransfer:0.1.0-beta.1
+    pull_policy: never
+    depends_on:
+      db:
+        condition: service_healthy
+    user: "${ST_UID:-10001}:${ST_GID:-10001}"
+    networks: [database, frontend]
+    ports:
+      - "127.0.0.1:8480:8480"
+      - "127.0.0.1:8481:8481"
+    restart: unless-stopped
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 640m
+    pids_limit: 128
+    volumes:
+      - type: bind
+        source: ./private/app
+        target: /run/synotransfer
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./private/spool
+        target: /var/lib/synotransfer
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "/synotransfer", "health"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    logging: *logs
+    stop_grace_period: 40s
+networks:
+  database:
+    internal: true
+  frontend: {}
+volumes:
+  pgdata: {}
+secrets:
+  postgres:
+    file: ./private/db/bootstrap.key
+  role:
+    file: ./private/db/role.key

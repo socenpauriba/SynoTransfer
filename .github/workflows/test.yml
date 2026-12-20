@@ -1,0 +1,76 @@
+name: Proves de SynoTransfer
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: synotransfer_test
+          POSTGRES_PASSWORD: local-runner-only
+        options: >-
+          --health-cmd "pg_isready -U postgres -d synotransfer_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 16
+        ports:
+          - 5432:5432
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: st_app
+      PGDATABASE: synotransfer_test
+      PGSSLMODE: disable
+      PGPASSWORD: ephemeral-test-role
+      ST_TEST_DSN: "dbname=synotransfer_test"
+      GOTOOLCHAIN: local
+      ST_LIVE_METADATA: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Prepara la base efímera
+        run: |
+          PGPASSWORD=local-runner-only psql -U postgres -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE st_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD 'ephemeral-test-role';
+          ALTER DATABASE synotransfer_test OWNER TO st_app;
+          SQL
+      - name: Comprova el codi font i les traduccions
+        run: |
+          test -z "$(gofmt -l *.go internal/nas cmd/source)"
+          make all check test
+          go test -race -count=1 ./...
+          python3 -B scripts/configure.py --check deploy/installation.example.json
+      - name: Comprova els circuits al navegador
+        run: |
+          npm install --prefix .local/qa --no-save --ignore-scripts playwright@1.62.1 axe-core@4.14.1
+          .local/qa/node_modules/.bin/playwright install --with-deps chromium
+          export NODE_PATH="$PWD/.local/qa/node_modules"
+          python3 -B tests/acceptance.py --browser
+      - name: Comprova la distribució
+        run: |
+          python3 -B scripts/distribute.py --target linux-amd64
+          mkdir .local/release
+          (cd dist/* && sha256sum -c SHA256SUMS)
+          tar -xzf dist/*/*-linux-amd64.tar.gz -C .local/release
+          .local/release/synotransfer/bin/synotransfer languages
+          cmp synotransfer-source.tar.gz .local/release/synotransfer/synotransfer-source.tar.gz
+          docker compose config --quiet
+          docker build --tag st-local:test .
+          docker run --rm --network none st-local:test languages
+          id=$(docker create st-local:test)
+          docker cp "$id:/synotransfer-source.tar.gz" .local/container-sources.tar.gz
+          docker rm "$id"
+          cmp synotransfer-source.tar.gz .local/container-sources.tar.gz

@@ -1,0 +1,35 @@
+{
+  "mode": "synology",
+  "private": "0.0.0.0:8480",
+  "public": "0.0.0.0:8481",
+  "panelURL": "https://team.example.org",
+  "publicURL": "https://send.example.org",
+  "sourceURL": "",
+  "trustedProxies": [],
+  "databaseFile": "/run/synotransfer/database.key",
+  "masterKeyFile": "/run/synotransfer/master.key",
+  "staging": "/var/lib/synotransfer",
+  "capacity": 10737418240,
+  "minFree": 2147483648,
+  "workers": 2,
+  "simultaneous": 5,
+  "grantHours": 168,
+  "team": {
+    "editor": {"admin": true, "publish": true, "email": "editor@example.org"},
+    "designer": {"admin": false, "publish": true, "email": "designer@example.org"}
+  },
+  "nas": {
+    "host": "storage.example.org",
+    "ip": "10.0.0.25",
+    "port": 5001,
+    "service": "transfer_delivery",
+    "passwordFile": "/run/synotransfer/nas.key",
+    "roots": ["/Studio/Inbox", "/Studio/Projects"],
+    "inbox": "/Studio/Inbox"
+  },
+  "mail": {
+    "from": "files@example.org",
+    "smtp": {"host": "", "port": 587, "user": "", "passwordFile": "/run/synotransfer/smtp.key", "tls": "starttls"},
+    "ses": {"region": "", "credentialsFile": "/run/synotransfer/ses.key"}
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "noInbox": "The default inbox is unavailable for your account. Choose a folder you can write to.",
+  "mailUnavailable": "Configure email for this installation to send codes or invitations.",
+  "request_changed": "An operation already uses this reference with different details. Check it before retrying."
+}

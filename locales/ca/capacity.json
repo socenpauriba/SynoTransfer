@@ -1,0 +1,5 @@
+{
+  "waitingSpace": "Esperant espai al servidor",
+  "spaceRetry": "La pujada es reprendrà automàticament quan hi hagi prou espai. Pots deixar la pestanya oberta o posar la pujada en pausa.",
+  "progressiveLimit": "Les sol·licituds poden rebre més material que la capacitat temporal. Cal espai per a cada fitxer. Els enviaments han de cabre sencers."
+}

@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.woff2 binary
+
+# Preserve third-party text and the checksums of shipped migrations.
+licenses/*.txt -text -whitespace
+migrations/001_core.sql -whitespace

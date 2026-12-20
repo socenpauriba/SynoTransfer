@@ -1,0 +1,5 @@
+{
+  "restrictedPending": "Hi ha {n} fitxers més amb l’accés restringit. Comprova els permisos o la connexió amb el NAS.",
+  "earliestCleanup": "Es pot eliminar a partir del {date}.",
+  "reviewBy": "Cal revisar-lo abans del {date}. Es conservarà fins que el resolguis."
+}

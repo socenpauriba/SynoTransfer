@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+if [ ! -f private/runtime.env ]; then
+  echo "Primer cal crear el perfil amb scripts/configure.py." >&2
+  exit 1
+fi
+exec docker compose --env-file private/runtime.env -f compose.yaml "$@"

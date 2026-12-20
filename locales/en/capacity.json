@@ -1,0 +1,5 @@
+{
+  "waitingSpace": "Waiting for server space",
+  "spaceRetry": "The upload will resume when space becomes available. Keep this tab open or pause the upload.",
+  "progressiveLimit": "Requests can accept more than the temporary capacity. Each file must fit. Outgoing transfers must fit in full."
+}

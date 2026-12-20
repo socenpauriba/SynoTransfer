@@ -1,0 +1,5 @@
+{
+  "restrictedPending": "Access to {n} more files is restricted. Check your permissions or the NAS connection.",
+  "earliestCleanup": "Eligible for deletion from {date}.",
+  "reviewBy": "Review by {date}. Kept until resolved."
+}

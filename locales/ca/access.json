@@ -1,0 +1,5 @@
+{
+  "noInbox": "La bústia no està disponible per al teu compte. Tria una carpeta on tinguis permís d’escriptura.",
+  "mailUnavailable": "Cal configurar el correu de la instal·lació per enviar codis o invitacions.",
+  "request_changed": "Ja hi ha una operació amb aquesta referència i unes altres dades. Revisa-la abans de tornar-ho a provar."
+}
