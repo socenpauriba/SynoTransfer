@@ -169,7 +169,11 @@ func (a *app) serve(ctx context.Context, stop context.CancelFunc) error {
 	}
 	var listeners []net.Listener
 	var servers []*http.Server
-	for i, addr := range []string{a.cfg.Private, a.cfg.Public} {
+	addresses := []string{a.cfg.Private}
+	if !a.cfg.singleDomain() {
+		addresses = append(addresses, a.cfg.Public)
+	}
+	for i, addr := range addresses {
 		listener, err := net.Listen("tcp", addr)
 		if err != nil {
 			for _, l := range listeners {
@@ -196,7 +200,7 @@ func (a *app) serve(ctx context.Context, stop context.CancelFunc) error {
 	for i := 0; i < a.cfg.Workers; i++ {
 		run(func() { a.worker(ctx) })
 	}
-	log.Printf("SynoTransfer %s panel=%s public=%s", version, a.cfg.PanelURL, a.cfg.PublicURL)
+	log.Printf("SynoTransfer %s panel=%s public=%s", version, a.cfg.panelOrigin(), a.cfg.PublicURL)
 	<-ctx.Done()
 	deadline, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()

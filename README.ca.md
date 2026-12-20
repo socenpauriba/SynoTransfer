@@ -21,7 +21,7 @@ El tauler, les pàgines públiques i els correus estan disponibles en català i 
 
 ## Instal·lació
 
-La **[guia d’instal·lació amb Docker Compose](docs/installation.md)** explica com configurar File Station, PostgreSQL i els dos noms de domini amb HTTPS. Reserva el tauler per a la xarxa privada o la VPN. Els destinataris només han de poder arribar a les pàgines dels enllaços.
+La **[guia d’instal·lació amb Docker Compose](docs/installation.md)** explica com configurar File Station, PostgreSQL i HTTPS. Per defecte, el tauler s’obre a l’arrel del domini i els destinataris reben enllaços amb la ruta `/l/…`. Si vols reservar el tauler a la xarxa privada o a una VPN, afegeix un segon domini amb `panelURL`.
 
 La [imatge de Docker](https://github.com/socenpauriba/SynoTransfer/pkgs/container/synotransfer) funciona a Linux amd64 i arm64. Pots [actualitzar el NAS amb els canvis validats de `main`](docs/updates.md) o descarregar una [versió concreta](https://github.com/socenpauriba/SynoTransfer/releases).
 

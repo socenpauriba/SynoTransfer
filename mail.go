@@ -27,7 +27,7 @@ type rendered struct {
 }
 
 func (a *app) localMail() bool {
-	return loopback(a.cfg.Private) && loopback(a.cfg.Public) && strings.HasPrefix(a.cfg.PublicURL, "http:") && strings.HasPrefix(a.cfg.PanelURL, "http:")
+	return loopback(a.cfg.Private) && loopback(a.cfg.Public) && strings.HasPrefix(a.cfg.PublicURL, "http:") && strings.HasPrefix(a.cfg.panelOrigin(), "http:")
 }
 
 func (a *app) providers() []string {
@@ -80,11 +80,11 @@ func (a *app) notice(ctx context.Context, d dbOps, l Link, recipient, kind, key 
 		lang = l.Opt.Language
 	}
 	notice := Message{Kind: kind, Link: l.ID, To: member.Email, Language: lang,
-		Title: l.Opt.Title, URL: a.cfg.PanelURL + "/#links/" + l.ID, Brand: l.Opt.Brand, File: f.Name}
+		Title: l.Opt.Title, URL: a.cfg.panelOrigin() + "/#links/" + l.ID, Brand: l.Opt.Brand, File: f.Name}
 	if kind == "pending" || kind == "warning" {
 		// A site administrator might lack access at the destination. Refer
 		// them to the permission-filtered queue without disclosing metadata.
-		notice.Title, notice.File, notice.URL = "", "", a.cfg.PanelURL+"/#admin/pendingFiles"
+		notice.Title, notice.File, notice.URL = "", "", a.cfg.panelOrigin()+"/#admin/pendingFiles"
 		var settings Settings
 		var raw []byte
 		if e := d.QueryRowContext(ctx, "SELECT config FROM settings WHERE singleton").Scan(&raw); e != nil {

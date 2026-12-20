@@ -16,13 +16,13 @@ The default staging area holds 10 GiB and reserves another 2 GiB of free space. 
 
 ## Prepare the installation
 
-Choose separate HTTPS hostnames for your private dashboard and public links. From the repository root, copy the [example profile](../deploy/installation.example.json).
+Choose one HTTPS hostname. By default the sign-in page is reachable wherever the links are reachable. To put the dashboard on a LAN or VPN, add a second hostname using `"panelURL": "https://team.example.org"`. Existing installations with two hostnames keep their routes. Copy the [example profile](../deploy/installation.example.json) from the repository root.
 
 ```sh
 cp deploy/installation.example.json installation.json
 ```
 
-Edit `installation.json`. Set both URLs, the NAS hostname, IP, HTTPS port, service account, allowed folders, inbox and team. Keep the internal listening addresses and secret file paths. Leave `sourceURL` empty to serve the corresponding source from the image. If you override it, provide the exact source for the installed version, including any modifications.
+Edit `installation.json`. Set `publicURL` (for example `https://send.example.org`, without a trailing slash), the NAS hostname, IP, HTTPS port, service account, allowed folders, inbox and team. Keep the internal listening addresses and secret file paths. Leave `sourceURL` empty to serve the corresponding source from the image. If you override it, provide the exact source for the installed version, including any modifications.
 
 ```sh
 python3 -B scripts/configure.py --check installation.json
@@ -76,9 +76,11 @@ The `check` command verifies access to the configured inbox. Keep the database, 
 
 ## HTTPS and first sign-in
 
-Follow the [reverse proxy example](../deploy/nginx.example.conf). Route the dashboard to `127.0.0.1:8480` and public links to `127.0.0.1:8481`. Restrict the dashboard to your LAN or VPN. Preserve `Host` and `Origin` and support `HEAD`, `PATCH`, range requests and 4 MiB chunks. Exclude link paths, cookies and request bodies from logs. Only set `trustedProxies` to addresses of proxies that overwrite `X-Real-IP`.
+With one hostname, forward all paths on port 443 to `http://127.0.0.1:8480`. The dashboard opens at `/` and uses `/team/api/`. Recipient pages open under `/l/` and use `/api/`. Each session has its own cookie name and path. Both pages share a browser origin. The application only listens on the first port.
 
-Before sending a link, check `/healthz` on both hosts. Confirm that `/api/admin` on the public host returns 404 and `/api/me` on the dashboard returns 401 when signed out. Check `/source` and `/license`. Sign in with your personal account and enroll a second factor. Test a request with a small file and check the receipt against the saved file.
+If you set `panelURL`, route that host to `127.0.0.1:8480` and `publicURL` to `127.0.0.1:8481`. Restrict the dashboard host to the intended network. Adapt the [reverse proxy example](../deploy/nginx.example.conf). Preserve `Host` and `Origin` and support `HEAD`, `PATCH`, range requests and 4 MiB chunks. Exclude link paths, cookies and request bodies from logs. Only set `trustedProxies` to addresses of proxies that overwrite `X-Real-IP`.
+
+Check `/healthz` on each host. When signed out, expect 401 at `/team/api/me` on a single domain or `/api/me` on a separate dashboard host. In both modes `/api/admin` on the public host should return 404. Check `/source` and `/license`. Sign in with your personal account and enroll a second factor. Test a request with a small file and compare the receipt with the saved file.
 
 ## Email
 

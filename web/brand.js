@@ -14,6 +14,7 @@ import {
   dialog,
   api,
   art,
+  mediaUrl,
   applyBrand,
   report,
   toast,
@@ -81,7 +82,7 @@ export function brandEditor(root, initial, general, info = () => ({})) {
   function paint() {
     const option = (k) => [k, t(k)]
     const media = (k) => `<div class="media-field"><span class="label">${t(k)}</span>
-   <div class="media-input">${brand[k] ? `<img src="/api/media/${esc(brand[k])}" alt="">` : ''}
+   <div class="media-input">${brand[k] ? `<img src="${mediaUrl(brand[k])}" alt="">` : ''}
     <input type="file" data-upload="${k}" accept="image/png,image/jpeg" hidden>
     ${button('image', 'pickImage', `data-pick="${k}"`, 'secondary')}
     ${brand[k] ? button('', 'remove', `data-delete="${k}"`, 'ghost') : ''}</div></div>`

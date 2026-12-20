@@ -21,7 +21,7 @@ def psql(statement):
 
 
 @contextmanager
-def profile(binary, port, capacity):
+def profile(binary, port, capacity, *, single=False):
     name = psql("SELECT current_database()")
     if not name.endswith("_test") or name != os.environ.get("PGDATABASE"):
         raise SystemExit("Cal una base de proves amb el sufix _test.")
@@ -37,6 +37,7 @@ def profile(binary, port, capacity):
                     sys.executable,
                     "-B",
                     "scripts/sandbox.py",
+                    *([] if single else ["--separate-panel"]),
                     "--binary",
                     binary,
                     "--port",
@@ -68,6 +69,7 @@ def main():
             "scenarios",
             "restart",
             "browser",
+            "single-domain",
             "mixed",
             "resume",
             "accessibility",
@@ -90,10 +92,13 @@ def main():
         os.environ.pop(var, None)
     tests = ["flows", "scenarios", "restart"]
     if args.browser:
-        tests += ["browser", "resume", "mixed", "accessibility", "capacity"]
+        tests += ["browser", "single-domain", "resume", "mixed", "accessibility", "capacity"]
     for test in [args.only] if args.only else tests:
-        with profile(args.binary, args.port, 4 if test == "capacity" else 256) as (folder, cfg):
+        with profile(args.binary, args.port, 4 if test == "capacity" else 256, single=test == "single-domain") as (folder, cfg):
             print("Prova", test, flush=True)
+            if test == "single-domain":
+                assert "panelURL" not in cfg
+                test = "browser"
             if test == "restart":
                 restart(args.binary, folder)
                 continue

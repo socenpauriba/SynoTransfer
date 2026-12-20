@@ -110,7 +110,7 @@ func (x *request) ip() string {
 	return raw
 }
 func (x *request) cookie(name, value, path string, life int) {
-	secure := strings.HasPrefix(x.cfg.PanelURL, "https:")
+	secure := strings.HasPrefix(x.cfg.panelOrigin(), "https:")
 	if x.public {
 		secure = strings.HasPrefix(x.cfg.PublicURL, "https:")
 	}
@@ -173,8 +173,7 @@ func (a *app) endpoint(pub bool, access role, h handler) http.HandlerFunc {
 		}
 	}
 }
-func (a *app) router(public bool) http.Handler {
-	mux := http.NewServeMux()
+func (a *app) registerAPI(mux *http.ServeMux, public bool) {
 	add := func(pattern string, access role, h handler) { mux.HandleFunc(pattern, a.endpoint(public, access, h)) }
 	add("GET /api/bootstrap", guest, bootstrap)
 	add("GET /api/media/{media}", guest, getImage)
@@ -222,6 +221,21 @@ func (a *app) router(public bool) http.Handler {
 	add("GET "+prefix+"/prefix", level, chunkPrefix)
 	add("POST "+prefix+"/proof", level, bindUpload)
 	add("POST "+prefix+"/action", level, uploadAction)
+}
+
+func (a *app) router(public bool) http.Handler {
+	mux := http.NewServeMux()
+	shared := a.cfg.singleDomain() && !public
+	if shared {
+		// The panel and the link pages share a host, but not a cookie path
+		// or an API handler. Keep unauthenticated link requests on /api/.
+		team := http.NewServeMux()
+		a.registerAPI(team, false)
+		mux.Handle("/team/api/", http.StripPrefix("/team", team))
+		a.registerAPI(mux, true)
+	} else {
+		a.registerAPI(mux, public)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
@@ -275,16 +289,17 @@ func (a *app) router(public bool) http.Handler {
 		}
 		serveAsset(w, "web/"+file, typ)
 	})
-	page := "web/panel.html"
+	panelPage := func(w http.ResponseWriter, r *http.Request) { serveAsset(w, "web/panel.html", "text/html") }
+	linkPage := func(w http.ResponseWriter, r *http.Request) { serveAsset(w, "web/public.html", "text/html") }
 	if public {
-		page = "web/public.html"
+		mux.HandleFunc("GET /{$}", linkPage)
+	} else {
+		mux.HandleFunc("GET /{$}", panelPage)
 	}
-	index := func(w http.ResponseWriter, r *http.Request) { serveAsset(w, page, "text/html") }
-	mux.HandleFunc("GET /{$}", index)
-	if public {
-		mux.HandleFunc("GET /l/{id}", index)
+	if public || shared {
+		mux.HandleFunc("GET /l/{id}", linkPage)
 	}
-	base := a.cfg.PanelURL
+	base := a.cfg.panelOrigin()
 	if public {
 		base = a.cfg.PublicURL
 	}
@@ -320,7 +335,7 @@ func (a *app) router(public bool) http.Handler {
 				return
 			}
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		if (strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/team/api/")) && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 			reply(w, 403, obj{"error": "origin"})
 			return
 		}

@@ -3,6 +3,8 @@ const fs = require('node:fs'),
   crypto = require('node:crypto')
 const folder = process.argv[2] || '.local/sandbox'
 const cfg = JSON.parse(fs.readFileSync(folder + '/config.local.json'))
+cfg.singleDomain = !cfg.panelURL
+cfg.panelURL ||= cfg.publicURL
 if (
   cfg.mode !== 'sandbox' ||
   ![cfg.publicURL, cfg.panelURL].every((s) => /^http:\/\/127\.0\.0\.1:\d+$/.test(s))

@@ -4,6 +4,7 @@ import {
   app,
   cfg,
   init,
+  savedLanguage,
   setLang,
   t,
   esc,
@@ -130,7 +131,7 @@ async function loadMe() {
   me = await api('/api/me')
   cfg.brand = me.settings.brand
   applyBrand(cfg.brand)
-  const lang = localStorage.getItem('st-language') || me.language || me.settings.language
+  const lang = savedLanguage() || me.language || me.settings.language
   if (cfg.lang !== lang) await setLang(lang)
 }
 function signOut() {
@@ -302,7 +303,7 @@ async function render() {
   }
 }
 async function start() {
-  await init()
+  await init(true)
   try {
     await loadMe()
   } catch (error) {

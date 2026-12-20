@@ -2,7 +2,7 @@
 
 > Document de l’estudi inicial. Les propostes i els resultats descriuen la fase anterior al desenvolupament. Per a la beta, consulta el [funcionament actual](beta.md) i la [guia d’instal·lació](installation.md).
 
-SynoTransfer separa qui decideix si es pot transferir un fitxer de qui en mou els bytes. El primer desplegament es planteja amb Docker Compose en un sol NAS. Dos dominis, processos separats i credencials diferents limiten el que pot fer un component públic compromès. El NAS continua sent un únic punt de fallada física.
+La beta s’executa amb Docker Compose. Per defecte, el tauler i els enllaços comparteixen domini. L’aplicació comprova els permisos de l’equip i dels destinataris en rutes diferents. Amb un segon domini es pot restringir l’accés al tauler des del proxy. El NAS continua sent un únic punt de fallada física.
 
 ## Components i fronteres
 

@@ -4,6 +4,7 @@ import {
   app,
   cfg,
   init,
+  savedLanguage,
   t,
   esc,
   language,
@@ -66,7 +67,7 @@ function unavailable(err) {
   if (b) b.onclick = () => location.reload()
 }
 async function setPublicLanguage(lang) {
-  if (!localStorage.getItem('st-language') && lang && lang !== cfg.lang) await setLang(lang)
+  if (!savedLanguage() && lang && lang !== cfg.lang) await setLang(lang)
 }
 function gate(state) {
   accessState = state

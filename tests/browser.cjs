@@ -57,10 +57,34 @@ async function run() {
     await p.locator('#compose button[type=submit]').click()
     await p.locator('.link-field input').waitFor({ timeout: 20000 })
     const u = await p.locator('.link-field input').inputValue()
-    const client = await browser.newPage({ viewport: { width: 1380, height: 820 } })
+    // On one host, exercise a recipient tab next to a signed-in dashboard.
+    const client = cfg.singleDomain
+      ? await c.newPage()
+      : await browser.newPage({ viewport: { width: 1380, height: 820 } })
     listen(client)
     await client.goto(u)
     await client.locator('.download-list').waitFor()
+    if (cfg.singleDomain) {
+      const link = new URL(u)
+      assert.equal(link.origin, cfg.panelURL)
+      assert.match(link.pathname, /^\/l\/[0-9a-f]{32}$/)
+      const cookieNames = async (path) => (await c.cookies(cfg.panelURL + path)).map((item) => item.name)
+      assert.deepEqual(await cookieNames('/team/api/me'), ['st_team'])
+      assert.deepEqual(await cookieNames('/api' + link.pathname + '/view'), ['st_guest'])
+      assert.deepEqual(await cookieNames(link.pathname), [])
+      assert.equal((await c.request.get(cfg.panelURL + '/team/api/me')).status(), 200)
+      assert.equal((await c.request.get(cfg.panelURL + '/api/me')).status(), 404)
+      const fresh = await browser.newContext()
+      try {
+        assert.equal((await fresh.request.get(cfg.panelURL + '/team/api/me')).status(), 401)
+        const recipient = await fresh.newPage()
+        await recipient.goto(u)
+        await recipient.locator('.download-list').waitFor()
+        assert.equal((await fresh.request.get(cfg.panelURL + '/team/api/me')).status(), 401)
+      } finally {
+        await fresh.close()
+      }
+    }
     assert.equal(await client.locator('.wordmark').innerText(), 'Estudi Far')
     await shot(client, 'marca-client')
     const dl = client.waitForEvent('download')

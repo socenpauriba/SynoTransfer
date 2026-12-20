@@ -19,7 +19,7 @@ scripts/compose run --rm app check
 
 `--install` baixa la imatge de `main`, comprova el perfil i arrenca PostgreSQL i l’aplicació. Quan l’aplicació respon, desa la referència de la imatge local a `private/image.ref`. Fes servir `scripts/compose` per gestionar aquest projecte. El fitxer `compose.yaml` tot sol no llegeix aquesta referència ni els identificadors d’usuari del perfil.
 
-L’última ordre obre una sessió tècnica a File Station i consulta la bústia. Abans de compartir l’accés, comprova la recepció d’un fitxer petit, el rebut i els dos noms HTTPS. Desa una [còpia recuperable de les dades i les claus](operations.md). Si ja tens una instal·lació compilada a mà, conserva-la mentre prepares la migració. `--install` rebutja un projecte amb una aplicació existent.
+L’última ordre obre una sessió tècnica a File Station i consulta la bústia. Abans de compartir l’accés, comprova la recepció d’un fitxer petit, el rebut i cada domini HTTPS configurat. Desa una [còpia recuperable de les dades i les claus](operations.md). Si ja tens una instal·lació compilada a mà, conserva-la mentre prepares la migració. `--install` rebutja un projecte amb una aplicació existent.
 
 ## Programació a DSM
 

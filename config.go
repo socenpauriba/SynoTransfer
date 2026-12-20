@@ -45,7 +45,7 @@ type Config struct {
 	Mode           string                `json:"mode"`
 	Private        string                `json:"private"`
 	Public         string                `json:"public"`
-	PanelURL       string                `json:"panelURL"`
+	PanelURL       string                `json:"panelURL,omitempty"`
 	PublicURL      string                `json:"publicURL"`
 	TrustedProxies []string              `json:"trustedProxies,omitempty"`
 	SourceURL      string                `json:"sourceURL"`
@@ -111,14 +111,29 @@ func readConfig(file string) (Config, error) {
 	}
 	return c, c.validate()
 }
+
+// Omitting panelURL selects the single listener. Existing two-host profiles
+// keep their separate routers, session paths and private dashboard.
+func (c Config) singleDomain() bool { return c.PanelURL == "" }
+func (c Config) panelOrigin() string {
+	if c.singleDomain() {
+		return c.PublicURL
+	}
+	return c.PanelURL
+}
 func (c *Config) validate() error {
-	if !origin(c.PanelURL, c.Private) || !origin(c.PublicURL, c.Public) || c.PanelURL == c.PublicURL || c.Private == c.Public {
+	if !origin(c.panelOrigin(), c.Private) || c.Private == c.Public {
 		return errors.New("invalid_origins")
 	}
-	a, _ := url.Parse(c.PanelURL)
-	b, _ := url.Parse(c.PublicURL)
-	if strings.EqualFold(strings.TrimSuffix(a.Hostname(), "."), strings.TrimSuffix(b.Hostname(), ".")) && !(a.Scheme == "http" && b.Scheme == "http" && loopback(c.Private) && loopback(c.Public)) {
-		return errors.New("separate_hosts_required")
+	if !c.singleDomain() {
+		if !origin(c.PublicURL, c.Public) || c.PanelURL == c.PublicURL {
+			return errors.New("invalid_origins")
+		}
+		a, _ := url.Parse(c.PanelURL)
+		b, _ := url.Parse(c.PublicURL)
+		if strings.EqualFold(strings.TrimSuffix(a.Hostname(), "."), strings.TrimSuffix(b.Hostname(), ".")) && !(a.Scheme == "http" && b.Scheme == "http" && loopback(c.Private) && loopback(c.Public)) {
+			return errors.New("separate_hosts_required")
+		}
 	}
 	for _, host := range c.TrustedProxies {
 		ip := net.ParseIP(host)

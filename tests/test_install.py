@@ -35,6 +35,18 @@ class Installation(unittest.TestCase):
         with self.assertRaises(SystemExit):
             configure.check(self.spec)
 
+    def test_domain_modes(self):
+        self.assertNotIn("panelURL", self.spec)
+        configure.check(self.spec)
+        configure.check(dict(self.spec, panelURL="https://team.example.org"))
+        for value in (
+            self.spec["publicURL"], "https://SEND.example.org.:443",
+            "https://team.example.org/#login", "http://team.example.org",
+            "https://name@team.example.org", None, "",
+        ):
+            with self.assertRaises(SystemExit):
+                configure.check(dict(self.spec, panelURL=value))
+
     def test_backup_integrity(self):
         spool = self.root / "spool"
         spool.mkdir()

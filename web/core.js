@@ -2,6 +2,10 @@ export const $ = (q, root = document) => root.querySelector(q)
 export const $$ = (q, root = document) => [...root.querySelectorAll(q)]
 export const app = $('#app')
 export const cfg = { lang: 'ca', strings: {}, languages: {} }
+let teamPrefix = ''
+export const mediaUrl = (id) => teamPrefix + '/api/media/' + encodeURIComponent(id)
+const languageKey = () => (teamPrefix ? 'st-team-language' : 'st-language')
+export const savedLanguage = () => localStorage.getItem(languageKey())
 export const esc = (s) =>
   String(s ?? '').replace(
     /[&<>"']/g,
@@ -38,7 +42,7 @@ export function problem(key, status = 0) {
 export async function api(url, data, extra = {}) {
   let response
   try {
-    response = await fetch(url, {
+    response = await fetch(url.startsWith('/api/') ? teamPrefix + url : url, {
       credentials: 'same-origin',
       cache: 'no-store',
       ...extra,
@@ -66,11 +70,12 @@ export async function setLang(code, persist = false) {
   cfg.lang = cfg.languages[code] ? code : cfg.default
   cfg.strings = await api('/i18n/' + encodeURIComponent(cfg.lang))
   document.documentElement.lang = cfg.lang
-  if (persist) localStorage.setItem('st-language', cfg.lang)
+  if (persist) localStorage.setItem(languageKey(), cfg.lang)
 }
-export async function init() {
+export async function init(team = false) {
   Object.assign(cfg, await api('/api/bootstrap'))
-  await setLang(localStorage.getItem('st-language') || cfg.default)
+  if (team && cfg.singleDomain) teamPrefix = '/team'
+  await setLang(savedLanguage() || cfg.default)
   app.removeAttribute('aria-busy')
 }
 const icons = {
@@ -127,7 +132,7 @@ export const ib = (name, label, attrs = '') =>
   `<button type="button" class="icon" aria-label="${esc(label)}" title="${esc(label)}" ${attrs}>${icon(name)}</button>`
 export function logo(brand = cfg.brand) {
   const name = brand?.name || 'SynoTransfer'
-  if (brand?.logo) return `<img class="brand-img" src="/api/media/${esc(brand.logo)}" alt="${esc(name)}">`
+  if (brand?.logo) return `<img class="brand-img" src="${mediaUrl(brand.logo)}" alt="${esc(name)}">`
   return `<span class="wordmark">${name === 'SynoTransfer' ? '<img src="/assets/mark.svg" alt="" width="34" height="32">' : ''}${esc(name)}</span>`
 }
 export function options(list, value) {
@@ -241,7 +246,7 @@ export function applyBrand(brand, root = document.documentElement) {
     ],
   )
 }
-export const art = (b) => (b?.art ? '/api/media/' + encodeURIComponent(b.art) : '/assets/flight.svg')
+export const art = (b) => (b?.art ? mediaUrl(b.art) : '/assets/flight.svg')
 export const field = (key, inner, hint = '') =>
   `<label class="field"><span>${esc(t(key))}</span>${inner}${hint ? `<small>${esc(hint)}</small>` : ''}</label>`
 export const check = (name, key, v = false) =>

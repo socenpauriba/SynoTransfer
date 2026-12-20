@@ -260,6 +260,8 @@ func download(x *request) (any, error) {
 			return nil, e
 		}
 	}
+	// A file opened directly must not become an active page on the portal's origin.
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	h.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": path.Base(item.Name)}))
 	h.Set("Content-Type", typ)
 	h.Set("ETag", etag)

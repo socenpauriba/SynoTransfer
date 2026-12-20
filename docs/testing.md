@@ -54,7 +54,9 @@ export ST_CONFIG="$PWD/.local/sandbox/config.local.json"
 bin/synotransfer serve
 ```
 
-Obre `http://127.0.0.1:8480`. El compte `admin` té la contrasenya generada al fitxer privat `.local/sandbox/admin.key`. Configura el segon factor en entrar. Els comptes `editor`, `reader` i `publisher` tenen fitxers propis. El lector no pot escriure i el segon administrador té l’accés restringit a `Privada`. El servei no té accés a `SenseServei`. Utilitza una finestra privada diferent per provar la part del destinatari. Els enllaços utilitzen el port 8481 del mateix ordinador.
+Obre `http://127.0.0.1:8480`. El compte `admin` té la contrasenya generada al fitxer privat `.local/sandbox/admin.key`. Configura el segon factor en entrar. Els comptes `editor`, `reader` i `publisher` tenen fitxers propis. El lector no pot escriure i el segon administrador té l’accés restringit a `Privada`. El servei no té accés a `SenseServei`. Utilitza una finestra privada diferent per provar la part del destinatari. Per defecte, els enllaços també utilitzen el port 8480. Amb `--separate-panel`, el generador reserva el port 8481 als enllaços.
+
+La prova `python3 -B tests/acceptance.py --only single-domain` obre el tauler i un enllaç en pestanyes de la mateixa sessió. També hi accedeix com a destinatari sense sessió d’equip i comprova les rutes de les galetes.
 
 Per repetir la prova interactiva, arrenca només el servidor amb el mateix `ST_CONFIG`. El generador rebutja sobreescriure un perfil existent. Fes servir una carpeta i una base separades per crear una altra instal·lació.
 
@@ -96,6 +98,6 @@ El procés de SynoTransfer va arribar a uns 35,8 MiB de memòria resident durant
 
 ## Validació a cada instal·lació
 
-Abans de donar accés als clients, comprova el certificat vigent, els dos noms HTTPS, els permisos efectius, la versió de DSM i la recuperació des de còpia. Prova la imatge de Docker al dispositiu de destinació. Fes servir un remitent i una bústia de proves autoritzats per validar els proveïdors reals de correu.
+Abans de donar accés als clients, comprova el certificat vigent, cada domini HTTPS configurat, els permisos efectius, la versió de DSM i la recuperació des de còpia. Prova la imatge de Docker al dispositiu de destinació. Fes servir un remitent i una bústia de proves autoritzats per validar els proveïdors reals de correu.
 
 Reserva espai i una finestra de càrrega per a les proves de 100 i 500 GB i els 200 fitxers de 5 GB. Registra el temps fins al primer rebut i l’últim, les reserves de disc, el consum de memòria i els bytes retransmesos després de tallar la connexió. Compara les mesures amb una transferència directa feta en condicions equivalents. Les mostres petites no permeten estimar amb fiabilitat aquests temps.

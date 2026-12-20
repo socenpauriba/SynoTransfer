@@ -19,6 +19,18 @@ import (
 
 const sessionCookie = "st_session"
 
+func (x *request) teamCookie() (string, string) {
+	if x.cfg.singleDomain() {
+		return "st_team", "/team/api/"
+	}
+	return sessionCookie, "/api/"
+}
+
+func (x *request) setSession(value string, life int) {
+	name, path := x.teamCookie()
+	x.cookie(name, value, path, life)
+}
+
 type entry struct {
 	Grant  nas.Grant
 	Secret string
@@ -34,7 +46,10 @@ func bootstrap(x *request) (any, error) {
 		names[code] = lang["_name"]
 	}
 	info := obj{"languages": names, "default": s.Language, "version": version, "brand": s.Brand.presentation()}
-	if !x.public {
+	if x.cfg.singleDomain() {
+		info["singleDomain"] = true
+	}
+	if !x.public || x.cfg.singleDomain() {
 		info["mode"] = x.cfg.Mode
 	}
 	return info, nil
@@ -182,7 +197,7 @@ func factor(x *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	x.cookie(sessionCookie, session, "/api/", 43200)
+	x.setSession(session, 43200)
 	if expired.ID != "" {
 		x.store.Logout(x, expired)
 	}
@@ -197,7 +212,8 @@ func browser(ua string) string {
 	return "Web"
 }
 func (x *request) authenticate() error {
-	c, e := x.r.Cookie(sessionCookie)
+	name, _ := x.teamCookie()
+	c, e := x.r.Cookie(name)
 	if e != nil || len(c.Value) != 43 {
 		return unauthorized
 	}
@@ -220,7 +236,7 @@ func (x *request) authenticate() error {
 }
 func logout(x *request) (any, error) {
 	_, err := x.db.ExecContext(x, "DELETE FROM sessions WHERE id=$1", x.sid)
-	x.cookie(sessionCookie, "", "/api/", -1)
+	x.setSession("", -1)
 	event(x, x.db, x.user, "logout", "", "", 0, "")
 	return obj{"ok": true}, err
 }
@@ -251,7 +267,7 @@ func disconnect(x *request) (any, error) {
 	if old.ID != "" {
 		x.store.Logout(x, old)
 	}
-	x.cookie(sessionCookie, "", "/api/", -1)
+	x.setSession("", -1)
 	return obj{"ok": true}, nil
 }
 func sessions(x *request) (any, error) {
@@ -281,7 +297,7 @@ func killSession(x *request) (any, error) {
 		return nil, notFound
 	}
 	if key == x.sid {
-		x.cookie(sessionCookie, "", "/api/", -1)
+		x.setSession("", -1)
 	}
 	return obj{"ok": true}, event(x, x.db, x.user, "session_closed", "", "", 0, "")
 }

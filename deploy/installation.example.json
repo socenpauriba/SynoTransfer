@@ -2,7 +2,6 @@
   "mode": "synology",
   "private": "0.0.0.0:8480",
   "public": "0.0.0.0:8481",
-  "panelURL": "https://team.example.org",
   "publicURL": "https://send.example.org",
   "sourceURL": "",
   "trustedProxies": [],

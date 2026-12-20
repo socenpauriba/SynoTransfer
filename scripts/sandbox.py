@@ -15,7 +15,7 @@ def private(path, data):
     path.chmod(0o600)
 
 
-def create(base, binary, port, dsn, capacity=256):
+def create(base, binary, port, dsn, capacity=256, separate=False):
     base = base.resolve()
     base.mkdir(exist_ok=True, mode=0o700, parents=True)
     if (base / "config.local.json").exists():
@@ -47,8 +47,7 @@ def create(base, binary, port, dsn, capacity=256):
         mode="sandbox",
         private=addr + str(port),
         public=addr + str(port + 1),
-        panelURL="http://" + addr + str(port),
-        publicURL="http://" + addr + str(port + 1),
+        publicURL="http://" + addr + str(port),
         databaseFile=str(base / "db.key"),
         masterKeyFile=str(base / "master.key"),
         staging=str(base / "spool"),
@@ -63,6 +62,9 @@ def create(base, binary, port, dsn, capacity=256):
         sandboxACL=acl,
         mail=dict(**{"from": "studio@example.invalid"}),
     )
+    if separate:
+        cfg["panelURL"] = cfg["publicURL"]
+        cfg["publicURL"] = "http://" + addr + str(port + 1)
     private(base / "config.local.json", json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
 
 
@@ -73,5 +75,6 @@ if __name__ == "__main__":
     parser.add_argument("--binary", default="./synotransfer")
     parser.add_argument("--port", type=int, default=8480)
     parser.add_argument("--capacity", type=int, default=256, help="MiB")
+    parser.add_argument("--separate-panel", action="store_true", help="Separate dashboard and link ports")
     args = parser.parse_args()
-    create(args.directory, args.binary, args.port, os.environ["ST_SANDBOX_DSN"], args.capacity)
+    create(args.directory, args.binary, args.port, os.environ["ST_SANDBOX_DSN"], args.capacity, args.separate_panel)

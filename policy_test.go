@@ -167,6 +167,9 @@ func TestTwoOrigins(t *testing.T) {
 		{true, "/assets/panel.js", a.cfg.PublicURL, "GET", 404},
 		{false, "/api/access", a.cfg.PanelURL, "GET", 404},
 		{false, "/api/me", a.cfg.PanelURL, "GET", 401},
+		{false, "/team/api/me", a.cfg.PanelURL, "GET", 404},
+		{true, "/team/api/me", a.cfg.PublicURL, "GET", 404},
+		{false, "/l/example", a.cfg.PanelURL, "GET", 404},
 		{false, "/", a.cfg.PublicURL, "GET", 421},
 		{true, "/", "http://other.invalid", "GET", 421},
 	} {
@@ -186,6 +189,55 @@ func TestTwoOrigins(t *testing.T) {
 	c := x.w.(*httptest.ResponseRecorder).Result().Cookies()[0]
 	if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || c.Domain != "" {
 		t.Fatal("unsafe cookie")
+	}
+}
+func TestSingleDomain(t *testing.T) {
+	c := fixtureConfig(t)
+	c.PanelURL, c.PublicURL = "", "https://send.example.org"
+	must(t, c.validate())
+	if !c.singleDomain() || c.panelOrigin() != c.PublicURL {
+		t.Fatal("expected a single origin for links and notifications")
+	}
+	a := app{cfg: c}
+	must(t, a.loadLang())
+	routes := a.router(false)
+	for _, tc := range []struct {
+		method, path, site string
+		status             int
+		want               string
+	}{
+		{"GET", "/", "", 200, "/assets/panel.js"},
+		{"GET", "/l/example", "", 200, "/assets/public.js"},
+		{"GET", "/api/admin", "", 404, ""},
+		{"GET", "/api/me", "", 404, ""},
+		{"GET", "/team/api/me", "", 401, "login_required"},
+		{"GET", "/team/api/admin", "", 401, "login_required"},
+		{"GET", "/team/api/me", "cross-site", 403, "origin"},
+		{"GET", "/api/l/example/view", "cross-site", 403, "origin"},
+		{"POST", "/team/api/login", "cross-site", 403, "origin"},
+		{"POST", "/api/access", "cross-site", 403, "origin"},
+		{"POST", "/api/login", "same-origin", 404, ""},
+		{"POST", "/team/api/access", "same-origin", 404, ""},
+		{"POST", "/team/api/login", "same-origin", 400, "invalid"},
+	} {
+		req := httptest.NewRequest(tc.method, c.PublicURL+tc.path, nil)
+		req.Header.Set("Sec-Fetch-Site", tc.site)
+		req.Header.Set("Origin", c.PublicURL)
+		req.Header.Set("X-ST", "1")
+		w := httptest.NewRecorder()
+		routes.ServeHTTP(w, req)
+		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.want) {
+			t.Errorf("%s %s (%s): %d", tc.method, tc.path, tc.site, w.Code)
+		}
+	}
+	for _, life := range []int{43200, -1} {
+		x := testRequest(&a, t.Context(), "", obj{})
+		x.setSession(ticket(), life)
+		got := x.w.(*httptest.ResponseRecorder).Result().Cookies()[0]
+		if got.Name != "st_team" || got.Path != "/team/api/" || got.MaxAge != life ||
+			!got.HttpOnly || !got.Secure || got.SameSite != http.SameSiteStrictMode || got.Domain != "" {
+			t.Fatal("unexpected dashboard session scope")
+		}
 	}
 }
 func TestOTP(t *testing.T) {

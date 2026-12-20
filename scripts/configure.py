@@ -29,15 +29,26 @@ def check(config):
     nas = config["nas"]
     if not ipaddress.ip_address(nas["ip"]).is_private or not nas["host"] or not nas["service"]:
         raise SystemExit("Comprova la IP privada, el certificat i el compte de servei.")
-    origins = [urlparse(config[k]) for k in ("panelURL", "publicURL")]
-    if (
-        any(
-            v.scheme != "https" or not v.hostname or v.path or v.query or v.fragment or v.username
-            for v in origins
-        )
-        or origins[0].hostname == origins[1].hostname
-    ):
-        raise SystemExit("Introdueix dos orígens HTTPS amb noms diferents i sense barra al final.")
+    urls = [config["publicURL"]]
+    if "panelURL" in config:
+        urls.append(config["panelURL"])
+    hosts = set()
+    for value in urls:
+        if not isinstance(value, str):
+            raise SystemExit("Revisa les URL HTTPS de la instal·lació.")
+        v = urlparse(value)
+        if (
+            v.scheme != "https"
+            or not v.hostname
+            or v.username is not None
+            or value != "https://" + v.netloc
+            or any(c.isspace() for c in value)
+        ):
+            raise SystemExit("Introdueix una URL HTTPS sense ruta ni barra al final.")
+        host = v.hostname.rstrip(".")
+        if host in hosts:
+            raise SystemExit("Omet panelURL per utilitzar un sol domini.")
+        hosts.add(host)
     if not any(m.get("admin") and not m.get("disabled") for m in config["team"].values()):
         raise SystemExit("Falta un administrador de SynoTransfer.")
     if any(n.casefold() == nas["service"].casefold() for n in config["team"]):

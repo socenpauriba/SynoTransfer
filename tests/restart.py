@@ -33,7 +33,7 @@ def serve(binary, profile, config):
             if process.poll() is not None:
                 raise RuntimeError("could not start isolated process")
             try:
-                reply = Browser(config["panelURL"]).call("/api/bootstrap")
+                reply = Browser(config.get("panelURL") or config["publicURL"]).call("/api/bootstrap")
             except OSError:
                 time.sleep(0.1)
                 continue

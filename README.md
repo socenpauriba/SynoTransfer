@@ -21,7 +21,7 @@ The dashboard, public pages and email templates are available in English and Cat
 
 ## Install SynoTransfer
 
-Follow the **[Docker Compose installation guide](docs/installation.en.md)** to set up File Station permissions, PostgreSQL and two HTTPS hostnames. Keep the team dashboard on your private network or VPN. Only the link pages need to be reachable by recipients.
+Follow the **[Docker Compose installation guide](docs/installation.en.md)** to set up File Station, PostgreSQL and HTTPS. By default, one domain serves the dashboard at `/` and recipients open links under `/l/…`. To keep the dashboard on a private network or VPN, set `panelURL` to a second hostname.
 
 The [Docker image](https://github.com/socenpauriba/SynoTransfer/pkgs/container/synotransfer) runs on Linux amd64 and arm64. You can [follow tested builds of `main`](docs/installation.en.md#install-the-published-image) or download a [numbered release](https://github.com/socenpauriba/SynoTransfer/releases).
 
