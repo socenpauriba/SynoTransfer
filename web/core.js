@@ -143,8 +143,19 @@ export function options(list, value) {
 export function language() {
   return `<label class="locale">${icon('language', 17)}<select class="language" aria-label="${esc(t('language'))}">${options(Object.entries(cfg.languages), cfg.lang)}</select>${icon('down', 15)}</label>`
 }
-export function footer() {
-  return `<footer><a href="/source" target="_blank" rel="noopener">${t('source')}</a><a href="/license" target="_blank" rel="noopener">AGPLv3</a></footer>`
+export function footer({ credits = false } = {}) {
+  const external = 'target="_blank" rel="noopener noreferrer"'
+  const credit = credits
+    ? `<span class="project-credits">
+      <span>${t('projectAuthor', { author: `<a href="https://pauriba.cat/" ${external}>Pau Riba</a>` })}</span>
+      <span>${t('projectSupport', { supporter: `<a href="https://nuvol.cat/" ${external}>Nuvol.cat</a>` })}</span>
+    </span>`
+    : ''
+  return `<footer>
+    <a class="source-repo" href="https://github.com/socenpauriba/SynoTransfer" ${external} aria-label="${esc(t('sourceOnGitHub'))}"><img src="/assets/github.svg" alt="" width="16" height="16">${t('source')}</a>
+    <a href="/license" target="_blank" rel="noopener">AGPLv3</a>
+    ${credit}
+  </footer>`
 }
 export function password(name = 'password', extra = 'autocomplete="current-password"', label = 'password') {
   return `<label class="field"><span>${t(label)}</span><span class="input-set"><input name="${name}" type="password" ${extra}>${ib('eye', t('showPassword'), 'data-password')}</span></label>`

@@ -19,3 +19,5 @@ La llicència de SynoTransfer és a [LICENSE](../LICENSE). Cada component conser
 ## Interfície
 
 La font [DM Sans](DM-Sans-OFL.txt) es distribueix amb el paquet `@fontsource-variable/dm-sans` 5.3.1. El fitxer WOFF2 es carrega des del mateix servidor.
+
+La icona de GitHub del peu de pàgina prové d’[Octicons](https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg) i es distribueix amb la [llicència MIT](Octicons-MIT.txt).

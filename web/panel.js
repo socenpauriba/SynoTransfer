@@ -165,7 +165,7 @@ function pageShell(route) {
   </nav>
   <div class="rail-bottom">
   <a href="#account" class="profile ${key === 'account' ? 'current' : ''}"><span class="avatar">${esc(me.user.slice(0, 2).toUpperCase())}</span><span><strong>${esc(me.user)}</strong><small>${t('account')}</small></span>${icon('right', 16)}</a>
-  ${footer()}</div></aside>
+  ${footer({ credits: true })}</div></aside>
   <div class="shell-main">
    <div class="bar">${ib('menu', t('nav'), 'data-menu aria-expanded="false" aria-controls="navigation"')}
    <a class="mobile-logo" href="#home">${logo(me.settings.brand)}</a>

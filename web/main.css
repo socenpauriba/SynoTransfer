@@ -393,10 +393,29 @@ select {
   right: 1px;
 }
 footer {
-  gap: 18px;
+  gap: 8px 14px;
   color: var(--muted);
   font-size: 0.82rem;
   flex-wrap: wrap;
+}
+footer > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+.project-credits {
+  flex-basis: 100%;
+  font-size: 0.7rem;
+  line-height: 1.55;
+}
+.project-credits span {
+  display: block;
+}
+.project-credits a {
+  color: #34554a;
+  font-weight: 500;
+  white-space: nowrap;
 }
 footer a {
   text-decoration: none;
@@ -598,7 +617,8 @@ footer a:hover {
 .rail footer {
   margin: 20px 6px 0;
   border-top: 1px solid var(--line);
-  padding-top: 17px;
+  padding-top: 13px;
+  gap: 5px 16px;
 }
 .shell-main {
   margin-left: var(--rail);

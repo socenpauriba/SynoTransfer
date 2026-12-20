@@ -1,6 +1,34 @@
 const { chromium, sign, shot, cfg } = require('./browser-fixture.cjs')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
+
+async function checkFooter(tab, dashboard) {
+  const footer = tab.locator('footer')
+  const repo = footer.locator('a.source-repo')
+  await repo.waitFor()
+  assert.equal(await repo.getAttribute('href'), 'https://github.com/socenpauriba/SynoTransfer')
+  assert.equal(await repo.locator('img').getAttribute('src'), '/assets/github.svg')
+  assert.equal(await footer.locator('a[href="/source"]').count(), 0)
+  assert.equal(await footer.locator(':scope > a').count(), 2)
+  assert.equal(await footer.locator('a[href="/license"]').count(), 1)
+  const credits = footer.locator('.project-credits')
+  assert.equal(await credits.count(), Number(dashboard))
+  if (dashboard) {
+    assert.equal(
+      await credits.getByText('Pau Riba', { exact: true }).getAttribute('href'),
+      'https://pauriba.cat/',
+    )
+    assert.equal(
+      await credits.getByText('Nuvol.cat', { exact: true }).getAttribute('href'),
+      'https://nuvol.cat/',
+    )
+  }
+  for (const link of await footer.locator('a[href^="https://"]').all()) {
+    assert.equal(await link.getAttribute('target'), '_blank')
+    assert.match(await link.getAttribute('rel'), /\bnoreferrer\b/)
+  }
+}
+
 async function run() {
   const browser = await chromium.launch({
     channel: process.env.ST_BROWSER_CHANNEL || undefined,
@@ -20,7 +48,9 @@ async function run() {
     }
     listen(p)
     await p.goto(cfg.panelURL)
+    await checkFooter(p, false)
     await sign(p, 'admin')
+    await checkFooter(p, true)
     for (const [key, what] of [
       ['admin', '[name=brand_name]'],
       ['admin/policies', '.policy'],
@@ -64,6 +94,7 @@ async function run() {
     listen(client)
     await client.goto(u)
     await client.locator('.download-list').waitFor()
+    await checkFooter(client, false)
     if (cfg.singleDomain) {
       const link = new URL(u)
       assert.equal(link.origin, cfg.panelURL)

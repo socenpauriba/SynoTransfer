@@ -69,6 +69,7 @@
 !lab/syno_files.py
 !lab/syno_info.py
 !licenses/DM-Sans-OFL.txt
+!licenses/Octicons-MIT.txt
 !licenses/README.md
 !licenses/github.com-aws-aws-sdk-go-v2-LICENSE.txt
 !licenses/github.com-aws-aws-sdk-go-v2-NOTICE.txt
@@ -157,6 +158,7 @@
 !web/details.js
 !web/dm-sans.woff2
 !web/flight.svg
+!web/github.svg
 !web/main.css
 !web/mark.svg
 !web/panel.html
