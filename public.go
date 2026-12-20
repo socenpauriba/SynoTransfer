@@ -144,6 +144,7 @@ type downloadEntry struct {
 	Size     int64  `json:"size"`
 	Stamp    string `json:"stamp"`
 	original *Original
+	received *File
 }
 
 func (x *request) downloadEntries() ([]downloadEntry, error) {

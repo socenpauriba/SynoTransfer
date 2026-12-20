@@ -95,13 +95,22 @@ func (c *counterWriter) Write(p []byte) (int, error) {
 	return n, e
 }
 func (x *request) streamItem(w io.Writer, d downloadEntry, r interval) error {
-	if r.length == 0 {
+	if r.length == 0 && d.received == nil {
 		return nil
 	}
 	first := r.start / chunkSize * chunkSize
 	last := min(d.Size, (r.start+r.length+chunkSize-1)/chunkSize*chunkSize)
 	var stream io.ReadCloser
-	if d.original != nil {
+	if d.received != nil {
+		g, e := x.checkReceipt(d.received)
+		if e != nil || r.length == 0 {
+			return e
+		}
+		stream, e = x.store.Open(x, g, d.received.Destination, first, last-first, d.Size)
+		if e != nil {
+			return e
+		}
+	} else if d.original != nil {
 		g, e := x.checkOriginal(x, x.link, *d.original)
 		if e != nil {
 			return e
@@ -146,7 +155,11 @@ func (x *request) streamItem(w io.Writer, d downloadEntry, r interval) error {
 		if hex.EncodeToString(sum[:]) != expected {
 			return badContent
 		}
-		if d.original != nil || time.Since(checked) > 2*time.Second {
+		if d.received != nil {
+			if _, e := x.checkReceipt(d.received); e != nil {
+				return e
+			}
+		} else if d.original != nil || time.Since(checked) > 2*time.Second {
 			if e := x.authorize(false); e != nil {
 				return e
 			}
@@ -207,7 +220,6 @@ func download(x *request) (any, error) {
 	}
 	key := x.r.PathValue("file")
 	multi := key == "all"
-	h := x.w.Header()
 	var item downloadEntry
 	var entries []downloadEntry
 	var e error
@@ -235,6 +247,14 @@ func download(x *request) (any, error) {
 	if x.r.URL.Query().Get("v") != item.Stamp {
 		return nil, fail(412, "changed")
 	}
+	return x.servePayload(item, entries)
+}
+
+func (x *request) servePayload(item downloadEntry, entries []downloadEntry) (any, error) {
+	key := item.ID
+	multi := key == "all"
+	private := !x.public && x.link.Kind == "request"
+	h := x.w.Header()
 	preview := !multi && x.r.URL.Query().Get("preview") == "1"
 	disposition, typ := "attachment", "application/octet-stream"
 	if multi {
@@ -255,7 +275,7 @@ func download(x *request) (any, error) {
 		h.Set("Content-Range", fmt.Sprintf("bytes */%d", item.Size))
 		return nil, e
 	}
-	if x.r.Method != http.MethodHead {
+	if x.r.Method != http.MethodHead && !private {
 		if e = x.claimDownload(key); e != nil {
 			return nil, e
 		}
@@ -295,7 +315,17 @@ func download(x *request) (any, error) {
 	if e != nil {
 		state = "interrupted"
 	}
-	x.finishDownload(key, state, count.n)
+	if private {
+		// Owner downloads are not public uses and do not notify the owner again.
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		if multi {
+			key = x.r.PathValue("batch")
+		}
+		_ = event(ctx, x.db, x.user, state, x.link.ID, key, count.n, "")
+	} else {
+		x.finishDownload(key, state, count.n)
+	}
 	if e != nil {
 		panic(http.ErrAbortHandler)
 	}

@@ -85,8 +85,12 @@ func (b Brand) valid() bool {
 		slices.Contains([]string{"sans", "serif", "mono"}, b.Font) && slices.Contains([]string{"split", "compact"}, b.Layout) &&
 		clean(b.Welcome, 600) && clean(b.Footer, 500) && single(b.Button, 56) && single(b.Subject, 120) && clean(b.Body, 1800)
 }
-func (p Policy) valid(kind string) bool {
-	if len(p.Allowed) == 0 || len(p.Allowed) > 3 || !slices.Contains(p.Allowed, p.Default) || p.Days < 1 || p.Days > p.MaxDays || p.MaxDays > 3650 || p.Permanent && kind != "request" {
+func (p Policy) allowsDays(days int) bool {
+	return days == 0 && p.Permanent || days > 0 && days <= p.MaxDays
+}
+
+func (p Policy) valid() bool {
+	if len(p.Allowed) == 0 || len(p.Allowed) > 3 || !slices.Contains(p.Allowed, p.Default) || p.Days < 1 || p.Days > p.MaxDays || p.MaxDays > 3650 {
 		return false
 	}
 	for _, v := range p.Allowed {
@@ -103,7 +107,7 @@ func (a *app) validSettings(s Settings) bool {
 		return false
 	}
 	for _, k := range []string{"send", "request", "share"} {
-		if !s.Policies[k].valid(k) {
+		if !s.Policies[k].valid() {
 			return false
 		}
 	}
@@ -152,7 +156,7 @@ var extensionPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,15}$`)
 
 func (a *app) optionsValid(kind string, o *Options, st Settings) bool {
 	p, ok := st.Policies[kind]
-	if !ok || !slices.Contains(p.Allowed, o.Protection) || o.Days < 0 || o.Days > p.MaxDays || o.Days == 0 && !p.Permanent || o.MaxUses < 0 || o.MaxUses > 1000000 ||
+	if !ok || !slices.Contains(p.Allowed, o.Protection) || !p.allowsDays(o.Days) || o.MaxUses < 0 || o.MaxUses > 1000000 ||
 		!a.hasLang(o.Language) || !single(o.Title, 140) || o.Title == "" || !clean(o.Message, 2400) || !o.Brand.valid() ||
 		o.Receipt && o.Protection != "email" || len(o.Emails) > 100 || o.Protection == "email" && len(o.Emails) == 0 || len(o.Fields) > 10 || len(o.Extensions) > 100 {
 		return false

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -167,22 +166,6 @@ func (a *app) forgetService(g nas.Grant) {
 		a.service = nas.Grant{}
 	}
 }
-func (a *app) grant(ctx context.Context, user string) (nas.Grant, error) {
-	if _, ok := a.member(user); !ok {
-		return nas.Grant{}, nas.Denied
-	}
-	var box string
-	err := a.db.QueryRowContext(ctx, "SELECT grant_box FROM members WHERE name=$1 AND valid_until>now()", user).Scan(&box)
-	if err != nil || box == "" {
-		return nas.Grant{}, nas.Expired
-	}
-	data, err := a.vault.open("grant:"+user, box)
-	var g nas.Grant
-	if err != nil || json.Unmarshal(data, &g) != nil || g.User != user || g.ID == "" {
-		return nas.Grant{}, nas.Expired
-	}
-	return g, nil
-}
 
 // Resolve extra destinations at use time. Never persist discovered shares
 // in the policy or add them to the list of publishable originals.
@@ -226,23 +209,28 @@ type deliveryAccess struct {
 	service nas.Grant
 	user    string
 	shared  bool
+	scope   *Link
 }
 
 func (a *app) canReceive(ctx context.Context, user, p, identity string) (deliveryAccess, nas.Node, error) {
+	return a.checkDelivery(ctx, user, p, identity, nil)
+}
+
+func (a *app) checkDelivery(ctx context.Context, user, p, identity string, scope *Link) (deliveryAccess, nas.Node, error) {
 	s, e := a.storageSettings(ctx, p)
 	if e != nil {
 		return deliveryAccess{}, nas.Node{}, e
 	}
-	return a.receiveAccess(ctx, s, user, p, identity)
+	return a.receiveAccess(ctx, s, user, p, identity, scope)
 }
 
-func (a *app) receiveAccess(ctx context.Context, s Settings, user, p, identity string) (deliveryAccess, nas.Node, error) {
+func (a *app) receiveAccess(ctx context.Context, s Settings, user, p, identity string, scope *Link) (deliveryAccess, nas.Node, error) {
 	var none deliveryAccess
 	var zero nas.Node
 	if !nas.Allowed(p, s.Receive) {
 		return none, zero, nas.Denied
 	}
-	u, e := a.grant(ctx, user)
+	u, e := a.scopedGrant(ctx, user, scope)
 	if e != nil {
 		return none, zero, e
 	}
@@ -264,7 +252,7 @@ func (a *app) receiveAccess(ctx context.Context, s Settings, user, p, identity s
 	if !n.Dir || !n.Read || !n.Write || n.Identity != folder.Identity || n.Path != p {
 		return none, zero, nas.Denied
 	}
-	access := deliveryAccess{service: g, user: user, shared: shared}
+	access := deliveryAccess{service: g, user: user, shared: shared, scope: scope}
 	if e = a.checkCreation(ctx, access, p, "ST-"+id()+".check"); e != nil {
 		return none, zero, e
 	}
@@ -274,7 +262,7 @@ func (a *app) receiveAccess(ctx context.Context, s Settings, user, p, identity s
 // Only the worker creates children of a validated, unique batch directory.
 // The service account never substitutes for the member's active NAS grant.
 func (a *app) checkCreation(ctx context.Context, access deliveryAccess, folder, name string) error {
-	u, err := a.grant(ctx, access.user)
+	u, err := a.scopedGrant(ctx, access.user, access.scope)
 	if err != nil {
 		return err
 	}

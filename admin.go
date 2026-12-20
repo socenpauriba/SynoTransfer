@@ -100,7 +100,7 @@ func updateAdmin(x *request) (any, error) {
 		return nil, forbidden
 	}
 	if in.Settings.Inbox != old.Inbox {
-		if _, _, err := x.receiveAccess(x, in.Settings, x.user, in.Settings.Inbox, ""); err != nil {
+		if _, _, err := x.receiveAccess(x, in.Settings, x.user, in.Settings.Inbox, "", nil); err != nil {
 			return nil, forbidden
 		}
 	}
@@ -211,6 +211,9 @@ func (a *app) cleanup(ctx context.Context) error {
 		return e
 	}
 	a.revokeStale(ctx)
+	if e = a.maintainGrants(ctx); e != nil {
+		return e
+	}
 	// Retrying notification dispatch is idempotent. An unknown NAS result is never auto-deleted.
 	toNotify, e := collectFiles(ctx, a.db, `(state IN ('pending','uncertain','saved') AND NOT notified)
  OR (state='pending' AND NOT purged AND warned IS NULL AND pending_since<=now()-$1*interval '1 day'+interval '1 day')`, s.KeepDays)
@@ -252,7 +255,7 @@ func (a *app) cleanup(ctx context.Context) error {
 			return e
 		}
 	}
-	return nil
+	return a.retryBatchNotices(ctx)
 }
 func (a *app) revokeStale(ctx context.Context) {
 	rows, e := a.db.QueryContext(ctx, "DELETE FROM enrollment WHERE expires<=now() RETURNING id,payload")
@@ -272,22 +275,5 @@ func (a *app) revokeStale(ctx context.Context) {
 		for _, g := range list {
 			a.store.Logout(ctx, g)
 		}
-	}
-	rows, e = a.db.QueryContext(ctx, "SELECT name,grant_box FROM members WHERE grant_box<>'' AND valid_until<=now()")
-	if e != nil {
-		return
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var user, box string
-		if rows.Scan(&user, &box) != nil {
-			continue
-		}
-		prev, e := a.vault.open("grant:"+user, box)
-		var g nas.Grant
-		if e == nil && json.Unmarshal(prev, &g) == nil {
-			a.store.Logout(ctx, g)
-		}
-		a.db.ExecContext(ctx, "UPDATE members SET grant_box='' WHERE name=$1 AND grant_box=$2", user, box)
 	}
 }

@@ -3,6 +3,7 @@ export const $$ = (q, root = document) => [...root.querySelectorAll(q)]
 export const app = $('#app')
 export const cfg = { lang: 'ca', strings: {}, languages: {} }
 let teamPrefix = ''
+export const teamUrl = (path) => teamPrefix + path
 export const mediaUrl = (id) => teamPrefix + '/api/media/' + encodeURIComponent(id)
 const languageKey = () => (teamPrefix ? 'st-team-language' : 'st-language')
 export const savedLanguage = () => localStorage.getItem(languageKey())
@@ -59,7 +60,7 @@ export async function api(url, data, extra = {}) {
     throw problem('network')
   }
   if (!response.ok) {
-    const v = await response.json().catch(() => ({}))
+    const v = await response.json().catch(() => ({ error: response.headers.get('X-ST-Error') }))
     if (v.error === 'login_required') window.dispatchEvent(new CustomEvent('signedout'))
     throw problem(v.error || 'unknown', response.status)
   }
@@ -263,6 +264,24 @@ export const field = (key, inner, hint = '') =>
 export const check = (name, key, v = false) =>
   `<label class="check"><input type="checkbox" name="${name}" ${v ? 'checked' : ''}><span>${esc(t(key))}</span></label>`
 export const text = (name, value = '', attr = '') => `<input name="${name}" value="${esc(value)}" ${attr}>`
+export function lifetimeFields(kind, policy, days, editing = false) {
+  const count = Math.min(days || policy.days, policy.maxDays)
+  const input = text('days', count, `type="number" min="1" max="${policy.maxDays}" required`)
+  const duration = `<div data-duration>${field('linkDays', input, editing ? t('extendInfo') : '')}</div>`
+  if (!policy.permanent) return duration
+  return `${duration}${check('permanent', 'never', days === 0)}
+    <small data-permanent-info hidden>${esc(t(kind === 'send' ? 'permanentCopy' : 'permanentAccess'))}</small>`
+}
+export function bindLifetime(form) {
+  const { permanent, days } = form.elements
+  if (!permanent) return
+  const update = () => {
+    $('[data-duration]', form).hidden = days.disabled = permanent.checked
+    $('[data-permanent-info]', form).hidden = !permanent.checked
+  }
+  permanent.onchange = update
+  update()
+}
 export const area = (name, value = '', attr = '') =>
   `<textarea rows="3" name="${name}" ${attr}>${esc(value)}</textarea>`
 export const select = (name, choices, value) => `<select name="${name}">${options(choices, value)}</select>`

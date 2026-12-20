@@ -15,7 +15,7 @@ El servidor admet una instància activa per base de dades i espai temporal. Si p
 | Pèrdua de permisos | Comprova l’accés del creador, l’autorització de la carpeta i els permisos del servei. Un administrador amb dret d’escriptura pot autoritzar aquell lliurament a la mateixa destinació. |
 | Confirmació incerta | Fes servir la comprovació de destinació. Si el contingut no coincideix o la destinació és ambigua, el servei conserva el temporal. Evita repetir l’escriptura. |
 | Disc ple | Redueix les noves reserves o allibera espai extern a la cua. Les pujades en espera es reprenen soles si la pestanya continua oberta. |
-| Autorització del NAS caducada | La persona titular ha de tornar a entrar. Una sessió nova permet comprovar de nou els seus drets. Cal revisar per separat els lliuraments pendents de decisió. |
+| Autorització del NAS caducada | Demana a la persona titular que torni a entrar. En una [sol·licitud sense caducitat](beta.md#caducitat-dels-enllaços), es tornen a comprovar automàticament els lliuraments aturats només per aquest motiu si encara no s’havia intentat escriure el fitxer. Revisa la resta a Lliuraments pendents. |
 | Correu incert | Comprova els registres del proveïdor abans d’enviar un altre missatge. El correu té una cua independent. Un error de correu no repeteix el lliurament d’un fitxer. |
 | Pèrdua del segon factor | Verifica la identitat de la persona fora de l’aplicació. Executa `scripts/compose run --rm app reset-factor NOM`. Es retiren les sessions i es demana una configuració nova al següent accés. |
 

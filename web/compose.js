@@ -9,6 +9,8 @@ import {
   button,
   ib,
   field,
+  lifetimeFields,
+  bindLifetime,
   text,
   area,
   select,
@@ -281,8 +283,7 @@ export async function compose({ root, me, id, tab, head, explorer: isExplorer })
  <div id="guard-password">${password('password', 'autocomplete="new-password" minlength="10" maxlength="256"')}</div>
  ${field('recipients', text('emails', '', 'type="email" multiple maxlength="3000" autocomplete="off"'), t('separateEmails'))}
  ${s.provider === 'capture' ? `<small data-mail-note hidden>${t('captureLabel')}</small>` : ''}
- <div id="validity">${field('linkDays', number('days', Math.min(p.maxDays, base.days || p.days), 1, p.maxDays))}</div>
- ${p.permanent ? check('permanent', 'noExpiry', base.days === 0) : ''}
+ ${lifetimeFields(kind, p, base.days)}
  ${field(request ? 'maxContributions' : 'maxUses', number('maxUses', base.maxUses || 0, 0, 1000000), t(request ? 'noLimit' : 'maxUsesInfo'))}
  ${field('language', select('language', Object.entries(cfg.languages), base.language || cfg.lang))}
  ${check('notify', request ? 'notifyReceived' : 'notifyMe', base.notify ?? !!me.email)}
@@ -320,7 +321,6 @@ export async function compose({ root, me, id, tab, head, explorer: isExplorer })
       privacy === 'email' ? 'verifiedAddresses' : 'separateEmails',
     )
     if (request) $('#receipt-choice', root).hidden = privacy !== 'email'
-    if (p.permanent) $('#validity', root).hidden = controls.days.disabled = controls.permanent.checked
     if (s.provider === 'capture')
       $('[data-mail-note]', root).hidden = !controls.emails.value && !controls.notify.checked
   }
@@ -353,7 +353,7 @@ export async function compose({ root, me, id, tab, head, explorer: isExplorer })
     )
   controls.protection.onchange = controls.emails.oninput = controls.notify.onchange = redraw
   if (sharing) controls.mode.onchange = redraw
-  if (p.permanent) controls.permanent.onchange = redraw
+  bindLifetime(form)
   redraw()
   form.addEventListener(
     'invalid',

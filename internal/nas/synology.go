@@ -170,17 +170,29 @@ func (s *Synology) Login(ctx context.Context, user, pass, otp string) (Grant, er
 		return Grant{}, Denied
 	}
 	g := Grant{user, l.SID, l.Token}
+	if err := s.Validate(ctx, g); err != nil {
+		s.Logout(ctx, g)
+		return Grant{}, err
+	}
+	return g, nil
+}
+
+// Use the original File Station session. A user promoted to DSM manager
+// must not keep an existing authorization through background renewal.
+func (s *Synology) Validate(ctx context.Context, g Grant) error {
+	if g.ID == "" {
+		return Expired
+	}
 	var info struct {
 		Manager *bool `json:"is_manager"`
 	}
-	if err := s.call(ctx, g, "FileStation.Info", "get", 2, nil, &info); err != nil || info.Manager == nil || *info.Manager {
-		s.Logout(ctx, g)
-		if err != nil {
-			return Grant{}, err
-		}
-		return Grant{}, Denied
+	if err := s.call(ctx, g, "FileStation.Info", "get", 2, nil, &info); err != nil {
+		return err
 	}
-	return g, nil
+	if info.Manager == nil || *info.Manager {
+		return Denied
+	}
+	return nil
 }
 func (s *Synology) Logout(ctx context.Context, g Grant) error {
 	if g.ID == "" {

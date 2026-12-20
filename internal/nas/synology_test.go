@@ -130,6 +130,35 @@ func TestAuthorizedLab(t *testing.T) {
 	}
 }
 
+func TestValidateExistingSession(t *testing.T) {
+	for _, tc := range []struct {
+		response string
+		want     error
+	}{
+		{`{"success":true,"data":{"is_manager":false}}`, nil},
+		{`{"success":true,"data":{"is_manager":true}}`, Denied},
+		{`{"success":true,"data":{}}`, Denied},
+		{`{"success":false,"error":{"code":106}}`, Expired},
+		{`{"success":false,"error":{"code":107}}`, Expired},
+		{`{"success":false,"error":{"code":119}}`, Expired},
+		{`unavailable`, Offline},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "GET" || r.FormValue("api") != "SYNO.FileStation.Info" || r.FormValue("method") != "get" ||
+				r.FormValue("version") != "2" || len(r.URL.Query()) != 3 || r.Header.Get("Cookie") != "id=personal" || r.Header.Get("X-SYNO-TOKEN") != "token" {
+				t.Error("not an authenticated File Station info check")
+			}
+			w.Write([]byte(tc.response))
+		}))
+		s := &Synology{endpoint: server.URL, client: server.Client()}
+		err := s.Validate(t.Context(), Grant{User: "editor", ID: "personal", Token: "token"})
+		server.Close()
+		if !errors.Is(err, tc.want) {
+			t.Fatalf("expected %v, got %v", tc.want, err)
+		}
+	}
+}
+
 func TestDiscoverWritableShares(t *testing.T) {
 	cases := []string{"/photos", "/images", "/photos", "/home", "/homes", "/Docker", "/Restricted", "/restricted", "/Restricted/More", "/bad/../path", "/@system", "/#recycle"}
 	var entries []map[string]any

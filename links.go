@@ -22,8 +22,19 @@ type linkInput struct {
 	SettingsRevision int     `json:"settingsRevision"`
 }
 
+func (l *Link) setLifetime(start time.Time, days int) {
+	l.Opt.Days = days
+	l.Expires = nil
+	if days > 0 {
+		until := start.AddDate(0, 0, days)
+		l.Expires = &until
+	}
+}
+
 func createLink(x *request) (any, error) {
 	var in linkInput
+	// A missing or null duration must never implicitly request a permanent link.
+	in.Options.Days = -1
 	if x.read(&in) != nil || in.Key != "" && !idPattern.MatchString(in.Key) {
 		return nil, invalid
 	}
@@ -47,10 +58,7 @@ func createLink(x *request) (any, error) {
 		requestDigest = signed(x.vault.signing, "link_request:"+toJSON(in))
 	}
 	l.Opt.DestinationID = ""
-	if l.Opt.Days > 0 {
-		until := l.Created.AddDate(0, 0, l.Opt.Days)
-		l.Expires = &until
-	}
+	l.setLifetime(l.Created, l.Opt.Days)
 	if in.Options.Protection == "password" {
 		if len(in.Password) < 10 || len(in.Password) > 256 {
 			return nil, fail(400, "weak_password")
@@ -158,6 +166,10 @@ func linkDetails(x *request) (any, error) {
 	if e != nil || !x.canInspect(l) {
 		return nil, notFound
 	}
+	batch := x.r.URL.Query().Get("batch")
+	if batch != "" && (l.Kind != "request" || x.user != l.Owner || !idPattern.MatchString(batch)) {
+		return nil, notFound
+	}
 	var watch string
 	if l.Owner == x.user && l.Kind == "request" {
 		// Avoid resending form data and receipts to an unchanged open panel.
@@ -165,11 +177,11 @@ func linkDetails(x *request) (any, error) {
 		// changes the token. Never use a poll token for authorization.
 		var version string
 		e = x.db.QueryRowContext(x, `SELECT concat(count(*),':',COALESCE(sum(extract(epoch FROM changed)),0),':',COALESCE(sum(position),0))
- FROM files WHERE link=$1`, l.ID).Scan(&version)
+ FROM files WHERE link=$1 AND ($2='' OR batch=$2)`, l.ID, batch).Scan(&version)
 		if e != nil {
 			return nil, e
 		}
-		watch = sha(toJSON([]any{l.ID, l.State, l.EditVersion, l.Uses, l.Visits, version}))
+		watch = sha(toJSON([]any{l.ID, batch, l.State, l.EditVersion, l.Uses, l.Visits, version}))
 		if watch == x.r.URL.Query().Get("watch") {
 			return obj{"unchanged": true}, nil
 		}
@@ -177,13 +189,13 @@ func linkDetails(x *request) (any, error) {
 	if l.live() && l.Owner == x.user {
 		l.URL = x.linkURL(l)
 	}
-	all, e := collectFiles(x, x.db, "link=$1", l.ID)
+	all, e := collectFiles(x, x.db, "link=$1 AND ($2='' OR batch=$2)", l.ID, batch)
 	if e != nil {
 		return nil, e
 	}
 	batches := []obj{}
 	if l.Kind == "request" {
-		rows, e := x.db.QueryContext(x, "SELECT id,fields,created FROM batches WHERE link=$1 ORDER BY created DESC LIMIT 1000", l.ID)
+		rows, e := x.db.QueryContext(x, "SELECT id,fields,created FROM batches WHERE link=$1 AND ($2='' OR id=$2) ORDER BY created DESC LIMIT 1000", l.ID, batch)
 		if e != nil {
 			return nil, e
 		}
@@ -205,12 +217,16 @@ func linkDetails(x *request) (any, error) {
 			return nil, e
 		}
 	}
+	if batch != "" && len(batches) == 0 {
+		return nil, notFound
+	}
 	return obj{"link": l, "files": all, "batches": batches, "watch": watch}, nil
 }
 func manageLink(x *request) (any, error) {
 	var v struct {
 		Action         string
-		Days           int
+		Days           *int
+		Notify         *bool
 		Title, Message string
 		Brand          *Brand
 		Revision       int64
@@ -270,18 +286,19 @@ func manageLink(x *request) (any, error) {
 				return err
 			}
 		case "extend":
-			if !l.live() || v.Days < 1 || v.Days > policy.MaxDays {
+			if !l.live() || v.Days == nil || !policy.allowsDays(*v.Days) {
 				return invalid
 			}
-			t := now().AddDate(0, 0, v.Days)
-			l.Expires = &t
-			l.Opt.Days = v.Days
+			l.setLifetime(now(), *v.Days)
 		case "edit":
 			if !l.live() || !single(v.Title, 140) || v.Title == "" || !clean(v.Message, 2400) {
 				return invalid
 			}
 			l.Opt.Title = v.Title
 			l.Opt.Message = v.Message
+			if v.Notify != nil && l.Kind == "request" {
+				l.Opt.Notify = *v.Notify
+			}
 			if v.Brand != nil {
 				if !v.Brand.valid() || !x.canUseBrand(x, *v.Brand, s.Brand, x.user) {
 					return invalid

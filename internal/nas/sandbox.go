@@ -31,6 +31,15 @@ func (s *Sandbox) Login(_ context.Context, u, p, _ string) (Grant, error) {
 	return Grant{User: u, ID: hex.EncodeToString(b[:])}, nil
 }
 func (s *Sandbox) Logout(context.Context, Grant) error { return nil }
+func (s *Sandbox) Validate(_ context.Context, g Grant) error {
+	if g.ID == "" {
+		return Expired
+	}
+	if _, ok := s.ACL[g.User]; !ok {
+		return Denied
+	}
+	return nil
+}
 func (s *Sandbox) permission(g Grant, p string) (string, error) {
 	if g.ID == "" || !Valid(p) {
 		return "", Denied

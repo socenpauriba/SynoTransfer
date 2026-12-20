@@ -120,7 +120,7 @@ function title() {
    .filter(Boolean)
    .map((s) => `<p class="multiline">${esc(s)}</p>`)
    .join('')}
- ${v.expires ? `<div class="expiry">${icon('clock', 16)}${esc(t('expiresOn', { date: date(v.expires, true) }))}</div>` : ''}</div>`
+ <div class="expiry">${icon('clock', 16)}${esc(v.expires ? t('expiresOn', { date: date(v.expires, true) }) : t('never'))}</div></div>`
 }
 const dlUrl = (f) => prefix + '/download/' + f.id + '?v=' + encodeURIComponent(f.stamp)
 function renderDownload() {

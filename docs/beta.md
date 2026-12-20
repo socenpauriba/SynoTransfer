@@ -8,7 +8,17 @@ En iniciar la sessió, introdueix la contrasenya de Synology i, si DSM el demana
 
 El tauler tanca les sessions després de 90 minuts d’inactivitat o 12 hores en total. A la pàgina del compte pots tancar una sessió concreta o desconnectar els permisos del NAS.
 
-**Tancar el tauler manté l’autorització de File Station** durant el termini de `grantHours`, sempre que el NAS continuï acceptant-la. El servidor conserva el permís de sessió xifrat. La contrasenya personal només s’utilitza per entrar. Si DSM invalida l’autorització o el termini s’acaba, torna a entrar per renovar-la. Durant aquest interval, les lectures protegides es bloquegen i els lliuraments afectats queden pendents. Una sol·licitud sense caducitat també necessita permisos vigents.
+Quan tanques la sessió del tauler, l’autorització ordinària de File Station es manté fins al límit de `grantHours` si el NAS l’accepta. SynoTransfer conserva la sessió xifrada i descarta la contrasenya personal després de l’accés.
+
+## Caducitat dels enllaços
+
+A **Administració → Polítiques**, marca "Permet enllaços sense caducitat" a les modalitats que vulguis. En una instal·lació nova només està marcada per a les sol·licituds. Cada enllaç nou té una durada en dies fins que tries "Sense caducitat". Desactivar aquesta opció a les polítiques conserva la durada dels enllaços publicats.
+
+Obre un enllaç actiu i tria **Canvia la caducitat** per treure la data o tornar a fixar un termini. Els dies es compten des del canvi. L’adreça, la protecció i els usos consumits es mantenen. Un enllaç revocat o caducat no es pot reobrir.
+
+Les còpies d’un enviament sense caducitat ocupen espai fins que retires l’enllaç o hi fixes un termini i venç. Per a les sol·licituds i les comparticions sense caducitat, SynoTransfer comprova cada minut si File Station encara accepta la sessió. Passat el límit ordinari, només la pot utilitzar per a aquests enllaços actius. Els permisos sobre els fitxers i les carpetes es tornen a comprovar a cada operació.
+
+Si DSM tanca la sessió, torna a entrar amb el segon factor. Es reprenen els lliuraments de sol·licituds sense caducitat que només esperaven aquesta autorització i que encara no havien començat a escriure el fitxer. Si falta un permís o no se sap si el NAS ha desat la còpia, cal revisar el lliurament. **El meu compte → Desconnecta el NAS** retira l’autorització també per als enllaços sense caducitat.
 
 ## Enviar des de l’ordinador
 
@@ -16,7 +26,7 @@ Tria els fitxers o una carpeta, escriu el títol i escull la protecció. Pots co
 
 La pujada es divideix en fragments de 4 MiB. El navegador llegeix cada fitxer per calcular un resum del conjunt de fragments abans de transmetre’l. En una reconnexió consulta la posició confirmada. Si has tancat la pestanya, torna a obrir l’esborrany i tria el mateix fitxer. El navegador comprova el contingut complet i els fragments anteriors. Un altre fitxer amb el mateix nom i mida no es pot afegir a mitja pujada.
 
-L’enllaç es publica quan el nombre de fitxers verificats coincideix amb el previst. Si cancel·les un element d’un enviament, retira l’esborrany i crea un enviament amb la selecció definitiva. Cada enllaç temporal té còpies pròpies. Retirar-lo no afecta les còpies d’un altre enllaç.
+L’enllaç es publica quan el nombre de fitxers verificats coincideix amb el previst. Si cancel·les un element d’un enviament, retira l’esborrany i crea un enviament amb la selecció definitiva. Cada enviament té còpies pròpies. Retirar-lo no afecta les còpies d’un altre enllaç.
 
 ## Rebre fitxers
 
@@ -35,6 +45,14 @@ L’aportació crea una subcarpeta `ST-<identificador>` i conserva a sota els ca
 | Pendent de verificació | El NAS podria haver acabat l’escriptura. El servidor comprova la destinació abans de confirmar el resultat. |
 
 Des del tauler, obre la sol·licitud per seguir l’arribada dels fitxers. La vista del creador s’actualitza mentre la pestanya és visible. Cada aportació mostra els bytes rebuts i quants fitxers s’han desat. Quan es desa el primer, pots copiar el camí de la subcarpeta al NAS. Els administradors tenen un accés directe als lliuraments pendents que poden revisar.
+
+### Avisos i descàrregues privades
+
+Per rebre un avís per lot, activa les notificacions a **El meu compte** i a la sol·licitud. També pots obrir una sol·licitud activa i triar **Edita**. Cal tenir una adreça configurada al compte i un proveïdor de correu actiu. Quan tots els fitxers del lot tenen un resultat, reps un sol correu amb el nombre de fitxers desats, pendents de revisió i incomplets. Si una pujada queda en pausa, l’avís espera que es reprengui, es cancel·li o caduqui. Quan es resol una incidència, el tauler s’actualitza sense enviar un segon resum.
+
+El botó **Veure els fitxers** obre el lot al tauler. Si cal, inicia sessió amb el compte que va crear la sol·licitud. Pots baixar cada fitxer desat, previsualitzar imatges compatibles o descarregar un ZIP que conserva les subcarpetes. Els fitxers sense confirmar queden fora del ZIP. Els rebuts per al remitent i els avisos de revisió als administradors són independents.
+
+La caducitat o la revocació de la sol·licitud tanca la recepció pública. Els fitxers que ja han arribat continuen al NAS. Per baixar-los des del tauler, la destinació ha de continuar habilitada i el teu compte ha de poder llegir els originals. Un altre usuari no pot aprofitar l’adreça del correu per descarregar-los. Si algú mou o canvia un original, SynoTransfer atura la baixada.
 
 L’enllaç públic identifica la sol·licitud. Una galeta del navegador identifica les aportacions que pots veure. Tornar a obrir el mateix enllaç en un altre dispositiu no permet consultar els resultats d’algú altre. La sessió de recepció dura set dies. Descarrega els rebuts abans d’esborrar les galetes. El JSON conté el nom, la mida, la data, el SHA-256 i la referència de cada rebut. No dona accés al NAS.
 

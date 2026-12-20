@@ -41,6 +41,7 @@ type Node struct {
 }
 type Storage interface {
 	Login(ctx context.Context, user, password, otp string) (Grant, error)
+	Validate(context.Context, Grant) error
 	Logout(context.Context, Grant) error
 	Stat(context.Context, Grant, string) (Node, error)
 	List(context.Context, Grant, string, int, int) ([]Node, int, error)

@@ -136,7 +136,7 @@ function policyEditor(s) {
   <div class="checks"><span class="label">${t('allowedTypes')}</span>${opts.map(([key, label]) => check(kind + key, key === 'email' ? 'emailCode' : key, p.allowed.includes(key))).join('')}</div>
   <div class="three-fields">${field('defaultAccess', select(kind + 'Default', opts, p.default))}
   ${field('linkDays', num(kind + 'Days', p.days, 3650))}${field('maxDays', num(kind + 'Max', p.maxDays, 3650))}</div>
-  ${kind === 'request' ? check('permanent', 'allowPermanent', p.permanent) : ''}</section>`
+  ${check(kind + 'Permanent', 'allowPermanent', p.permanent)}</section>`
     })
     .join('')}`
 }
@@ -296,7 +296,7 @@ export async function adminPage(ctx) {
           default: input[kind + 'Default'],
           days: +input[kind + 'Days'],
           maxDays: +input[kind + 'Max'],
-          permanent: kind === 'request' && !!input.permanent,
+          permanent: !!input[kind + 'Permanent'],
         }
       }
     }

@@ -155,6 +155,7 @@ func (a *app) process(ctx context.Context, f *File) {
 		return
 	}
 	user := l.Owner
+	scope := &l
 	if f.Approver != "" {
 		m, ok := a.member(f.Approver)
 		if !ok || !m.Admin {
@@ -162,8 +163,9 @@ func (a *app) process(ctx context.Context, f *File) {
 			return
 		}
 		user = f.Approver
+		scope = nil
 	}
-	access, _, e := a.canReceive(ctx, user, l.Opt.Destination, l.Opt.DestinationID)
+	access, _, e := a.checkDelivery(ctx, user, l.Opt.Destination, l.Opt.DestinationID, scope)
 	if e != nil {
 		a.deliveryError(f, e)
 		return
@@ -181,7 +183,7 @@ func (a *app) process(ctx context.Context, f *File) {
 		return
 	}
 	f.Destination = dest
-	access, _, e = a.canReceive(ctx, user, l.Opt.Destination, l.Opt.DestinationID)
+	access, _, e = a.checkDelivery(ctx, user, l.Opt.Destination, l.Opt.DestinationID, scope)
 	if e != nil {
 		a.deliveryError(f, e)
 		return
@@ -305,7 +307,7 @@ func (a *app) checkFolderChain(ctx context.Context, g nas.Grant, l Link, f *File
 		if e != nil {
 			return e
 		}
-		if n.Path != dir || !n.Dir || identity == "" || n.Identity != identity {
+		if n.Path != dir || !n.Dir || !n.Read || identity == "" || n.Identity != identity {
 			return nas.Changed
 		}
 	}
@@ -353,6 +355,7 @@ func (a *app) reconcile(ctx context.Context, l Link, f *File) {
 		a.finish(f, "uncertain", "verification")
 		return
 	}
+	f.SavedIdentity, f.SavedRevision = end.Identity, end.Revision
 	a.finish(f, "saved", "")
 }
 func (a *app) finish(f *File, state, reason string) {
@@ -379,9 +382,9 @@ func (a *app) finish(f *File, state, reason string) {
 	}
 	err := transact(ctx, a.db, func(tx *sql.Tx) error {
 		r, e := tx.ExecContext(ctx, `UPDATE files SET state=$1,reason=$2,changed=now(),retry_at=$3,retries=$4,receipt=$5,attempted=$6,
-   lease_until=NULL,notified=CASE WHEN $1='saved' THEN false ELSE notified END,
+   lease_until=NULL,notified=CASE WHEN $1='saved' THEN false ELSE notified END,saved_identity=$8,saved_revision=$9,
    pending_since=CASE WHEN $1 IN ('pending','uncertain') THEN COALESCE(pending_since,now()) ELSE NULL END
-   WHERE id=$7 AND state='delivering'`, state, reason, retry, f.Retries, receipt, f.Attempted, f.ID)
+   WHERE id=$7 AND state='delivering'`, state, reason, retry, f.Retries, receipt, f.Attempted, f.ID, f.SavedIdentity, f.SavedRevision)
 		if e != nil {
 			return e
 		}
@@ -398,6 +401,9 @@ func (a *app) finish(f *File, state, reason string) {
 		}
 		if state == "saved" || state == "pending" || state == "uncertain" {
 			a.fileNotice(ctx, *f)
+		}
+		if state != "verifying" && state != "ready" {
+			a.batchNotice(ctx, f.Batch)
 		}
 	}
 }
@@ -419,8 +425,12 @@ func (a *app) purge(ctx context.Context, key string) error {
 		if e = a.spool.Remove(key); e != nil && !errors.Is(e, os.ErrNotExist) {
 			return e
 		}
-		if _, e = tx.ExecContext(ctx, "DELETE FROM chunks WHERE file=$1", key); e != nil {
-			return e
+		// Retain only the block checksums of delivered files, never the bytes.
+		// They verify ranges read from the NAS without a second full download.
+		if f.State != "saved" || f.SavedIdentity == "" || f.SavedRevision == "" {
+			if _, e = tx.ExecContext(ctx, "DELETE FROM chunks WHERE file=$1", key); e != nil {
+				return e
+			}
 		}
 		_, e = tx.ExecContext(ctx, "UPDATE files SET purged=true WHERE id=$1", key)
 		return e

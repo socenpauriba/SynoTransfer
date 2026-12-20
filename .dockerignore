@@ -61,6 +61,7 @@
 !downloads.go
 !go.mod
 !go.sum
+!grants.go
 !http.go
 !internal/nas/sandbox.go
 !internal/nas/storage.go
@@ -116,13 +117,17 @@
 !migrations/004_retries.sql
 !migrations/005_upload_proof.sql
 !migrations/006_reservations.sql
+!migrations/007_received.sql
 !model.go
 !originals.go
 !originals_test.go
+!permanent_test.go
 !policy_test.go
 !providers.go
 !providers_test.go
 !public.go
+!received.go
+!received_test.go
 !scripts/backup.py
 !scripts/check_source.py
 !scripts/compose

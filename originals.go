@@ -138,7 +138,11 @@ func (a *app) enumerate(ctx context.Context, l Link, prior Manifest, initial boo
 	if e != nil {
 		return nas.Grant{}, nil, nil, e
 	}
-	g, e := a.grant(ctx, l.Owner)
+	var scope *Link
+	if !initial {
+		scope = &l
+	}
+	g, e := a.scopedGrant(ctx, l.Owner, scope)
 	if e != nil {
 		return g, nil, nil, e
 	}
@@ -333,7 +337,7 @@ func (a *app) checkOriginal(ctx context.Context, l Link, o Original) (nas.Grant,
 	if !ok || !m.Publish {
 		return nas.Grant{}, nas.Denied
 	}
-	g, e := a.grant(ctx, l.Owner)
+	g, e := a.scopedGrant(ctx, l.Owner, &l)
 	if e != nil {
 		return g, e
 	}

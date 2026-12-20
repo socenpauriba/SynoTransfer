@@ -1,5 +1,13 @@
 # Proves de la beta
 
+## Enllaços sense caducitat
+
+Les [proves de caducitat](../permanent_test.go) comproven les polítiques de cada modalitat, el canvi de termini sense canviar l’adreça, la revocació, la conservació de les còpies i la represa després del segon factor. Simulen el pas del temps a PostgreSQL i els canvis de permisos al NAS de proves. El [connector](../internal/nas/synology_test.go) rep respostes simulades de File Station. Aquestes proves no mesuren quant de temps manté una sessió cada versió de DSM.
+
+## Lliuraments privats
+
+Les [proves de recepció](../received_test.go) comproven la bústia de correu local, els lots amb resultats diferents, la represa de la cua i els permisos. Proven les baixades parcials, els ZIP amb subcarpetes i els fitxers desats abans de l’actualització. També retiren la sessió i els permisos durant la lectura per comprovar que s’atura la transmissió.
+
 ## Actualització de contenidors
 
 Les [proves de l’actualitzador](../tests/test_updates.py) comproven les decisions abans de reiniciar un servei i els límits de la recuperació. A Linux, les [proves de l’aplicació](../updates_test.go) comproven també el canal local de control. Una resposta HTTP oberta, una pujada recent o una verificació en curs ajornen el canvi.

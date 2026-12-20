@@ -11,11 +11,13 @@
 
 | What you want to do | How it works |
 |---|---|
-| Send files from your computer | Upload a batch and share it once every file has been verified. Temporary copies expire with the link. |
+| Send files from your computer | Upload a batch and share it once every file has been verified. Copies are retained until the link expires or you revoke it. |
 | Request files | Choose the inbox or a folder where both you and the service account can write. Each file gets its own receipt after SynoTransfer reads it back from the NAS and verifies its SHA-256 checksum. Senders can retry just the files that failed. |
 | Share files already on the NAS | Link to the originals. Publish changes automatically or approve them first. New files are included by default, with a separate setting for each link. |
 
 Your team signs in with individual Synology accounts and a second factor. An administrator sets access rules, link limits and default branding. Team members can change the design and message for each transfer or request.
+
+Administrators can allow links with no expiry independently for each link type. Owners can [change the expiry](docs/installation.en.md#link-expiry) of an active link without changing its URL.
 
 The dashboard, public pages and email templates are available in English and Catalan. Choose SMTP or Amazon SES to send mail. The default test inbox keeps messages local.
 

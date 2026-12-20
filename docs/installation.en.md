@@ -10,6 +10,8 @@ Use a Linux host with Docker Compose v2, Python 3.10 or later and access to Syno
 - Create a separate service account with read and write access only to the folders you want to enable. SynoTransfer reads files back to verify delivery. Keep this account out of `team`.
 - Choose one team member as the SynoTransfer administrator by setting `admin` to `true`. Use non-administrator NAS accounts for everyone. The connector rejects accounts that File Station identifies as DSM administrators.
 
+List each dashboard user under `team` using their exact DSM username. SynoTransfer checks this list before validating the password with File Station. Set `email` for notifications and `publish` for sharing originals. SynoTransfer does not import email addresses or groups automatically. The application roles do not grant any additional NAS permissions. After changing `private/app/config.local.json`, restart just the `app` service once transfers have finished.
+
 Check inherited permissions. Use File Station paths such as `/Studio/Inbox` in `nas.roots`. The NAS certificate must be valid for `nas.host`. SynoTransfer connects to the private address `nas.ip` and checks the certificate against that hostname.
 
 ### Shared inbox and additional destinations
@@ -22,6 +24,20 @@ By default, the team member and the service account both need write access to th
 Everyone with read access to a shared inbox can see other people's deliveries. Keep temporary and pending files in private folders outside the inbox. Test access with a regular account before making the service available.
 
 The default staging area holds 10 GiB and reserves another 2 GiB of free space. Adjust `capacity` and `minFree` in bytes. Use a protected volume because staged files are stored in plaintext. A request needs space for each individual file. A temporary send needs space for the entire batch.
+
+## Link expiry
+
+Under **Administration → Policies**, allow links with no expiry separately for sends, requests and shares. Only requests allow this on a fresh install. A new link starts with the usual number of days. Select **No expiry** when creating it or change the expiry on an active link. A new duration starts on the day of the change. The URL, protection and usage counters stay the same. Disabling the option leaves published links unchanged. Expired and revoked links cannot be reopened.
+
+Undated sends keep their copies until revoked or given an expiry that passes. For active requests and shares with no expiry, SynoTransfer checks the encrypted File Station session once per minute. Beyond `grantHours` only these links can use that session. Each operation still checks the current NAS permissions. The dashboard session does not get extended.
+
+If DSM ends the session, sign back in with two factors. An undated request automatically retries a pending file only if the missing session was the sole reason and no write was attempted. Uncertain writes still require review. Disconnecting the NAS also stops access for links with no expiry.
+
+## Private deliveries
+
+Enable notifications in your account and on a request to receive a single summary when every file in a submission has a result. The email links to the batch in the dashboard. Only the signed-in request owner can use that page to download individual saved files or a ZIP of the verified files. Administrative alerts and receipts to verified senders are separate.
+
+Closing the public request stops incoming uploads. Existing deliveries remain available to their owner while the destination is enabled and their personal NAS account can read the original files. SynoTransfer checks each block against the verified upload before sending it. Deliveries from older versions require an extra read of the original to verify its digest.
 
 ## Prepare the installation
 

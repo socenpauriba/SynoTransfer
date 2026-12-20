@@ -133,24 +133,43 @@ func createFixture(t testing.TB, a *app) (Link, string) {
 }
 func stage(t testing.TB, a *app, l Link, guest, name, data string) File {
 	t.Helper()
-	x := testRequest(a, t.Context(), "", batchInput{Key: id(), Files: []fileInput{{Name: name, Size: int64(len(data)), Fingerprint: sha(data)}}})
-	x.public = true
-	x.visitor = guest
+	return stageBatch(t, a, l, guest, map[string]string{name: data})[0]
+}
+func stageBatch(t testing.TB, a *app, l Link, guest string, contents map[string]string) []File {
+	t.Helper()
+	in := batchInput{Key: id()}
+	for name, data := range contents {
+		in.Files = append(in.Files, fileInput{Name: name, Size: int64(len(data)), Fingerprint: sha(data)})
+	}
+	x := testRequest(a, t.Context(), "", in)
+	x.public = l.Kind == "request"
+	if x.public {
+		x.visitor = guest
+	} else {
+		x.user = l.Owner
+	}
 	x.link = l
 	x.r.SetPathValue("id", l.ID)
 	v, e := createBatch(x)
 	must(t, e)
-	f := v.(obj)["files"].([]File)[0]
-	if data != "" {
-		s, err := a.spool.OpenFile(f.ID, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
-		must(t, err)
-		_, err = s.WriteString(data)
-		must(t, err)
-		must(t, s.Close())
-		execSQL(t, a, "INSERT INTO chunks(file,pos,n,digest) VALUES($1,0,$2,$3)", f.ID, len(data), sha(data))
-		execSQL(t, a, "UPDATE files SET state='verifying',position=size,reserved=true WHERE id=$1", f.ID)
+	files := v.(obj)["files"].([]File)
+	for i, f := range files {
+		data := contents[f.Name]
+		if data != "" {
+			s, err := a.spool.OpenFile(f.ID, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+			must(t, err)
+			_, err = s.WriteString(data)
+			must(t, err)
+			must(t, s.Close())
+			for start := 0; start < len(data); start += int(chunkSize) {
+				block := data[start:min(len(data), start+int(chunkSize))]
+				execSQL(t, a, "INSERT INTO chunks(file,pos,n,digest) VALUES($1,$2,$3,$4)", f.ID, start, len(block), sha(block))
+			}
+			execSQL(t, a, "UPDATE files SET state='verifying',position=size,reserved=true WHERE id=$1", f.ID)
+		}
+		files[i] = reload(t, a, f)
 	}
-	return reload(t, a, f)
+	return files
 }
 func reload(t testing.TB, a *app, f File) File {
 	t.Helper()
@@ -320,7 +339,8 @@ func TestRestrictedNotifications(t *testing.T) {
 	f := processOne(t, a, "pending")
 	a.fileNotice(ctx, f)
 	must(t, a.warn(ctx, f))
-	if countRows(t, a, "SELECT count(*) FROM outbox") != 4 {
+	// Two restricted admin alerts, two warnings and the owner's batch summary.
+	if countRows(t, a, "SELECT count(*) FROM outbox") != 5 {
 		t.Fatal("missing or duplicate notices")
 	}
 	var delivered int
@@ -345,7 +365,7 @@ func TestRestrictedNotifications(t *testing.T) {
 		delivered++
 		return "", nil
 	}
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 5; i++ {
 		must(t, a.sendOne(ctx))
 	}
 	if delivered != 2 {

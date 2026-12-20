@@ -15,6 +15,7 @@ import (
 
 type Message struct {
 	Kind, Link, To, Language, Title, URL, Code, File, Receipt, Intro string
+	Total, Saved, Pending                                            int
 	Request                                                          bool
 	Expires                                                          *time.Time
 	Brand                                                            Brand
@@ -63,7 +64,7 @@ func (a *app) invite(ctx context.Context, d dbOps, l Link, provider string) erro
 	}
 	return nil
 }
-func (a *app) notice(ctx context.Context, d dbOps, l Link, recipient, kind, key string, f File, provider string) error {
+func (a *app) notice(ctx context.Context, d dbOps, l Link, recipient, kind, key, provider string) error {
 	member, ok := a.member(recipient)
 	if !ok || member.Email == "" {
 		return nil
@@ -73,18 +74,22 @@ func (a *app) notice(ctx context.Context, d dbOps, l Link, recipient, kind, key 
 	if e := d.QueryRowContext(ctx, "SELECT language,notify FROM members WHERE name=$1", recipient).Scan(&lang, &notify); e != nil {
 		return e
 	}
-	if kind == "download" || kind == "received" {
+	if kind == "download" {
 		if !notify {
 			return nil
 		}
 		lang = l.Opt.Language
 	}
+	if kind == "pending" && recipient == l.Owner && l.Opt.Notify && notify {
+		// An owner who is also an admin gets the incident in the batch summary.
+		return nil
+	}
 	notice := Message{Kind: kind, Link: l.ID, To: member.Email, Language: lang,
-		Title: l.Opt.Title, URL: a.cfg.panelOrigin() + "/#links/" + l.ID, Brand: l.Opt.Brand, File: f.Name}
+		Title: l.Opt.Title, URL: a.cfg.panelOrigin() + "/#links/" + l.ID, Brand: l.Opt.Brand}
 	if kind == "pending" || kind == "warning" {
 		// A site administrator might lack access at the destination. Refer
 		// them to the permission-filtered queue without disclosing metadata.
-		notice.Title, notice.File, notice.URL = "", "", a.cfg.panelOrigin()+"/#admin/pendingFiles"
+		notice.Title, notice.URL = "", a.cfg.panelOrigin()+"/#admin/pendingFiles"
 		var settings Settings
 		var raw []byte
 		if e := d.QueryRowContext(ctx, "SELECT config FROM settings WHERE singleton").Scan(&raw); e != nil {
@@ -97,6 +102,81 @@ func (a *app) notice(ctx context.Context, d dbOps, l Link, recipient, kind, key 
 	}
 	return a.queueMessage(ctx, d, kind+":"+key+":"+recipient, provider, notice)
 }
+
+// A batch is immutable once registered. Claim its summary and enqueue the
+// message in the same transaction. The maintenance pass retries on failure.
+const completeBatch = `b.summary_due AND NOT EXISTS (
+ SELECT 1 FROM files f WHERE f.batch=b.id AND f.state IN ('uploading','verifying','delivering'))`
+
+func (a *app) batchNotice(ctx context.Context, batch string) error {
+	queued := false
+	err := transact(ctx, a.db, func(tx *sql.Tx) error {
+		// Freeze the counts at the same instant as the claim. A concurrent
+		// retry must not be reported as a failed file.
+		var msg Message
+		e := tx.QueryRowContext(ctx, `WITH claimed AS (
+ UPDATE batches b SET summary_due=false WHERE b.id=$1 AND `+completeBatch+` RETURNING id,link)
+ SELECT c.link,count(*),count(*) FILTER(WHERE f.state='saved'),
+ count(*) FILTER(WHERE f.state IN ('pending','uncertain'))
+ FROM claimed c JOIN files f ON f.batch=c.id AND f.link=c.link GROUP BY c.link`, batch).
+			Scan(&msg.Link, &msg.Total, &msg.Saved, &msg.Pending)
+		if errors.Is(e, sql.ErrNoRows) {
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		l, e := getLink(ctx, tx, msg.Link, false)
+		if e != nil {
+			return e
+		}
+		owner, ok := a.member(l.Owner)
+		if !ok || owner.Email == "" || l.Kind != "request" || !l.Opt.Notify {
+			return nil
+		}
+		msg.Kind, msg.To, msg.Title, msg.Brand = "received", owner.Email, l.Opt.Title, l.Opt.Brand
+		msg.URL = a.cfg.panelOrigin() + "/#links/" + l.ID + "/" + batch
+		var provider string
+		var notify bool
+		if e = tx.QueryRowContext(ctx, `SELECT language,notify,config->>'provider' FROM members,settings WHERE name=$1 AND singleton`, l.Owner).Scan(&msg.Language, &notify, &provider); e != nil || !notify {
+			return e
+		}
+		queued = true
+		return a.queueMessage(ctx, tx, "received:"+batch+":"+l.Owner, provider, msg)
+	})
+	if err == nil && queued {
+		wake(a.mailWake)
+	}
+	return err
+}
+
+func (a *app) retryBatchNotices(ctx context.Context) error {
+	rows, e := a.db.QueryContext(ctx, "SELECT b.id FROM batches b WHERE "+completeBatch+" ORDER BY b.created LIMIT 500")
+	if e != nil {
+		return e
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if e = rows.Scan(&id); e != nil {
+			rows.Close()
+			return e
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if e = rows.Err(); e != nil {
+		return e
+	}
+	var first error
+	for _, id := range ids {
+		if e = a.batchNotice(ctx, id); e != nil && first == nil {
+			first = e
+		}
+	}
+	return first
+}
+
 func (a *app) fileNotice(ctx context.Context, f File) {
 	l, e := getLink(ctx, a.db, f.Link, false)
 	if e != nil {
@@ -109,11 +189,6 @@ func (a *app) fileNotice(ctx context.Context, f File) {
 	_ = transact(ctx, a.db, func(tx *sql.Tx) error {
 		switch f.State {
 		case "saved":
-			if l.Opt.Notify {
-				if err := a.notice(ctx, tx, l, l.Owner, "received", f.ID, f, s.Provider); err != nil {
-					return err
-				}
-			}
 			// Only send automatic receipts to a verified visitor. Unverified addresses
 			// are user input, not authorization to send third-party mail.
 			if l.Opt.Receipt && l.Opt.Protection == "email" {
@@ -132,7 +207,7 @@ func (a *app) fileNotice(ctx context.Context, f File) {
 		case "pending", "uncertain":
 			for user, m := range a.cfg.Team {
 				if m.Admin {
-					if err := a.notice(ctx, tx, l, user, "pending", f.ID, f, s.Provider); err != nil {
+					if err := a.notice(ctx, tx, l, user, "pending", f.Batch, s.Provider); err != nil {
 						return err
 					}
 				}
@@ -155,7 +230,7 @@ func (a *app) warn(ctx context.Context, f File) error {
 	return transact(ctx, a.db, func(tx *sql.Tx) error {
 		for user, m := range a.cfg.Team {
 			if m.Admin {
-				if err := a.notice(ctx, tx, l, user, "warning", f.ID, f, s.Provider); err != nil {
+				if err := a.notice(ctx, tx, l, user, "warning", f.ID, s.Provider); err != nil {
 					return err
 				}
 			}
@@ -168,7 +243,7 @@ func (a *app) downloadNotice(ctx context.Context, l Link, key, visitor string) {
 	if e != nil {
 		return
 	}
-	a.notice(ctx, a.db, l, l.Owner, "download", l.ID+":"+visitor+":"+key, File{}, s.Provider)
+	a.notice(ctx, a.db, l, l.Owner, "download", l.ID+":"+visitor+":"+key, s.Provider)
 	wake(a.mailWake)
 }
 func inkColor(accent string) string {
@@ -207,6 +282,19 @@ func (a *app) render(m Message) rendered {
 		}
 	}
 	button := tr("mail_action")
+	if m.Kind == "received" && m.Total > 0 {
+		vars["total"], vars["saved"] = strconv.Itoa(m.Total), strconv.Itoa(m.Saved)
+		vars["pending"], vars["failed"] = strconv.Itoa(m.Pending), strconv.Itoa(m.Total-m.Saved-m.Pending)
+		subject = tr("deliverySubject")
+		body = tr("deliverySaved")
+		if m.Pending > 0 {
+			body += "\n" + tr("deliveryPending")
+		}
+		if m.Total > m.Saved+m.Pending {
+			body += "\n" + tr("deliveryFailed")
+		}
+		button = tr("deliveryView")
+	}
 	if m.Brand.Button != "" && m.Kind == "invite" {
 		button = m.Brand.Button
 	}
@@ -251,6 +339,9 @@ func (a *app) render(m Message) rendered {
 		vars["date"] = m.Expires.UTC().Format("2006-01-02 15:04 UTC")
 		lines = append(lines, tr("mail_until"))
 		html.WriteString("<p>" + esc(tr("mail_until")) + "</p>")
+	} else if m.Kind == "invite" {
+		lines = append(lines, tr("never"))
+		html.WriteString("<p>" + esc(tr("never")) + "</p>")
 	}
 	if m.Brand.Footer != "" {
 		lines = append(lines, m.Brand.Footer)
@@ -297,6 +388,9 @@ func (a *app) sendOne(ctx context.Context) error {
 		if m.Kind == "code" || m.Kind == "invite" {
 			l, err := getLink(ctx, a.db, m.Link, false)
 			expired = expired || err != nil || !a.linkOK(ctx, l)
+			if m.Kind == "invite" {
+				m.Expires = l.Expires
+			}
 		}
 		if expired {
 			status = "expired"

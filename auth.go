@@ -178,12 +178,16 @@ func factor(x *request) (any, error) {
 			return fail(409, "used_code")
 		}
 		if previous != "" {
-			if old, err := x.vault.open("grant:"+name, previous); err == nil {
-				json.Unmarshal(old, &expired)
+			expired, _ = x.openGrant(name, previous)
+			if expired.ID == entry.Grant.ID {
+				expired = nas.Grant{}
 			}
 		}
 		grant := x.vault.seal("grant:"+name, []byte(toJSON(entry.Grant)))
 		if _, e = tx.ExecContext(x, `UPDATE members SET factor=$1,last_code=$2,grant_box=$3,valid_until=now()+$4*interval '1 hour',modified=now() WHERE name=$5`, factorBox, step, grant, x.cfg.GrantHours, name); e != nil {
+			return e
+		}
+		if e = resumeDeliveries(x, tx, name); e != nil {
 			return e
 		}
 		if _, e = tx.ExecContext(x, "DELETE FROM enrollment WHERE id=$1", key); e != nil {
@@ -198,6 +202,7 @@ func factor(x *request) (any, error) {
 		return nil, err
 	}
 	x.setSession(session, 43200)
+	wake(x.workerWake)
 	if expired.ID != "" {
 		x.store.Logout(x, expired)
 	}

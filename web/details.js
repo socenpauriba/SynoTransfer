@@ -9,6 +9,10 @@ import {
   ib,
   plural,
   field,
+  check,
+  teamUrl,
+  lifetimeFields,
+  bindLifetime,
   text,
   area,
   api,
@@ -31,7 +35,8 @@ import { editBrand } from './brand.js'
 export async function details({ root, id, me, tab, head, stateLabel, render }) {
   if (!/^[a-f0-9]{32}$/.test(id)) throw problem('not_found')
   const route = '/api/links/' + id
-  const data = await api(route)
+  const batch = /^[a-f0-9]{32}$/.test(tab) ? tab : ''
+  const data = await api(route + (batch ? '?batch=' + batch : ''))
   const { link: l, files } = data
   if (!root.isConnected) return
   const owner = l.owner === me.user,
@@ -42,6 +47,13 @@ export async function details({ root, id, me, tab, head, stateLabel, render }) {
     share = l.kind === 'share',
     opt = l.options
   const back = `<a class="backlink" href="#home">${icon('back', 16)}${t('home')}</a>`
+  if (batch) {
+    root.innerHTML = `<section class="delivery-view">
+      <a class="backlink" href="#links/${id}">${icon('back', 16)}${t('allDeliveries')}</a>
+      ${head(opt.title, '', t('privateDelivery'))}<div id="batches"></div></section>`
+    watchReceipts(root, route, data, me, render, batch)
+    return
+  }
   const kind = t(l.kind)
   const manage = (action, body = {}) => api(route + '/manage', { action, revision: l.revision, ...body })
   const stats = `<dl class="facts">${[
@@ -105,16 +117,18 @@ export async function details({ root, id, me, tab, head, stateLabel, render }) {
     }
   })
   bind('extend', () => {
-    const max = me.settings.policies[l.kind].maxDays
+    const policy = me.settings.policies[l.kind]
     const d = dialog(
       t('extend'),
-      `<form class="form">${field('linkDays', text('days', Math.min(opt.days || 7, max), `type="number" min="1" max="${max}" required`), t('extendInfo'))}<button class="btn primary">${t('save')}</button></form>`,
+      `<form class="form">${lifetimeFields(l.kind, policy, opt.days, true)}<button class="btn primary">${t('save')}</button></form>`,
       'small',
     )
-    $('form', d).onsubmit = (e) => {
+    const form = $('form', d)
+    bindLifetime(form)
+    form.onsubmit = (e) => {
       e.preventDefault()
       busy($('.primary', d), async () => {
-        await manage('extend', { days: Number($('input', d).value) })
+        await manage('extend', { days: form.elements.permanent?.checked ? 0 : Number(form.elements.days.value) })
         d.close()
         await render()
       })
@@ -124,11 +138,13 @@ export async function details({ root, id, me, tab, head, stateLabel, render }) {
     const d = dialog(
       t('edit'),
       `<form class="form">${field('title', text('title', opt.title, 'required maxlength="140"'))}${field('message', area('message', opt.message, 'maxlength="2400"'))}
+  ${request ? check('notify', 'notifyReceived', opt.notify) : ''}
   <button class="btn primary">${t('save')}</button></form>`,
     )
     $('form', d).onsubmit = (e) => {
       e.preventDefault()
       const data = Object.fromEntries(new FormData(e.target))
+      if (request) data.notify = e.target.elements.notify.checked
       busy($('.primary', d), async () => {
         await manage('edit', data)
         d.close()
@@ -222,7 +238,37 @@ export async function details({ root, id, me, tab, head, stateLabel, render }) {
   }
 }
 
-function watchReceipts(root, route, initial, me, render) {
+async function openDeliveryFile(route, batch, key, preview, name) {
+  const path = route + '/batches/' + batch + '/download/' + key
+  const response = await api(path, undefined, { method: 'HEAD', raw: true })
+  const stamp = response.headers.get('ETag')?.replaceAll('"', '')
+  if (!stamp) throw problem('changed')
+  const url = teamUrl(path) + '?v=' + encodeURIComponent(stamp)
+  if (preview) {
+    const d = dialog(name, `<img src="${url}&amp;preview=1" alt="${esc(name)}" class="preview-img">`)
+    $('img', d).onerror = () => {
+      d.close()
+      report(problem('changed'))
+    }
+    return
+  }
+  const link = document.createElement('a')
+  link.href = url
+  link.download = ''
+  document.body.append(link)
+  link.click()
+  link.remove()
+}
+
+function receiptButtons(f) {
+  const preview = /\.(jpg|jpeg|png|gif|webp)$/i.test(f.name) && f.size <= 20 * 1024 * 1024
+  const target = `data-received="${f.id}"`
+  return `<div class="receipt-actions">
+    ${preview ? ib('eye', t('preview') + ' ' + f.name, target + ' data-preview') : ''}
+    ${ib('request', t('download') + ' ' + f.name, target)}</div>`
+}
+
+function watchReceipts(root, route, initial, me, render, batch = '') {
   const holder = $('#batches', root)
   holder.innerHTML = `<div class="heading-row"><h2>${t('files')}</h2>${ib('refresh', t('refresh'), 'data-refresh')}</div>
   <p class="form-error" role="status" hidden></p>
@@ -234,8 +280,11 @@ function watchReceipts(root, route, initial, me, render) {
     checking = false
   function draw() {
     const { link, files, batches } = data
-    $('[data-stat=visits]', root).textContent = format(link.visits)
-    $('[data-stat=submissions]', root).textContent = format(link.uses)
+    const owner = me.user === link.owner
+    if (!batch) {
+      $('[data-stat=visits]', root).textContent = format(link.visits)
+      $('[data-stat=submissions]', root).textContent = format(link.uses)
+    }
     const grouped = new Map()
     for (const f of files) {
       if (!grouped.has(f.batch)) grouped.set(f.batch, [])
@@ -255,7 +304,7 @@ function watchReceipts(root, route, initial, me, render) {
           const total = items.reduce((sum, f) => sum + f.size, 0)
           const received = items.reduce((sum, f) => sum + f.position, 0)
           const sending = items.some((f) => f.state === 'uploading')
-          return `<article class="received">
+          return `<article class="received" data-batch="${b.id}">
       <div class="heading-row"><h3>${esc(info.name || info.email || t('client'))}</h3>
       ${saved ? ib('copy', t('batchPath'), `data-path="${b.id}"`) : ''}</div>
       <p class="muted">${date(b.created, true)}${info.name && info.email ? ', ' + esc(info.email) : ''}</p>
@@ -264,12 +313,17 @@ function watchReceipts(root, route, initial, me, render) {
       <div class="received-total"><strong>${plural('fileSaved', items.length, { done: format(saved) })}</strong>
        <small>${sending ? t('receiveBytes', { received: bytes(received), total: bytes(total) }) : bytes(total)}</small></div>
       ${sending && total ? `<progress max="${total}" value="${received}" aria-label="${t('queue')}"></progress>` : ''}
+      ${owner && saved ? `<div class="delivery-actions">
+        ${button('request', saved === items.length ? 'downloadAll' : 'downloadSaved', 'data-received="all"', batch ? 'primary' : 'secondary')}
+        ${batch ? '' : `<a class="backlink" href="#links/${link.id}/${b.id}">${t('deliveryView')}${icon('next', 16)}</a>`}
+      </div>` : ''}
       ${items
         .map(
           (f) => `<div class="file-line" data-phase="${f.state}">
         ${icon(f.state === 'saved' ? 'check' : f.reason ? 'alert' : 'clock')}<span>${esc(f.name)}
          ${f.reason ? `<small>${esc(t(f.reason))}</small>` : ''}</span>
-        <small>${f.state === 'uploading' && !f.position ? t('waitingForBytes') : t(f.state)}${f.state === 'uploading' && f.position ? ' ' + format(Math.floor((f.position * 100) / f.size)) + '%' : ''} (${bytes(f.size)})</small></div>`,
+        <small>${f.state === 'uploading' && !f.position ? t('waitingForBytes') : t(f.state)}${f.state === 'uploading' && f.position ? ' ' + format(Math.floor((f.position * 100) / f.size)) + '%' : ''} (${bytes(f.size)})</small>
+        ${owner && f.state === 'saved' ? receiptButtons(f) : ''}</div>`,
         )
         .join('')}
      </article>`
@@ -278,6 +332,14 @@ function watchReceipts(root, route, initial, me, render) {
     for (const btn of $$('[data-path]', list)) {
       btn.onclick = () => busy(btn, () => copy(link.options.destination + '/ST-' + btn.dataset.path))
       if (btn.dataset.path === focused) btn.focus({ preventScroll: true })
+    }
+    for (const btn of $$('[data-received]', list)) {
+      btn.onclick = () => busy(btn, () => {
+        const key = btn.dataset.received
+        const group = btn.closest('[data-batch]').dataset.batch
+        const name = files.find((f) => f.id === key)?.name
+        return openDeliveryFile(route, group, key, btn.hasAttribute('data-preview'), name)
+      })
     }
   }
   function schedule() {
@@ -302,7 +364,7 @@ function watchReceipts(root, route, initial, me, render) {
     checking = true
     try {
       const next = await api(
-        route + (data.watch ? '?watch=' + data.watch : ''),
+        route + (data.watch ? '?watch=' + data.watch : '') + (batch ? '&batch=' + batch : ''),
         undefined,
         background ? { headers: { 'X-ST-Background': '1' } } : {},
       )

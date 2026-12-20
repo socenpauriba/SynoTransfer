@@ -165,6 +165,9 @@ func (a *app) endpoint(pub bool, access role, h handler) http.HandlerFunc {
 			if p.status == 429 {
 				w.Header().Set("Retry-After", "3")
 			}
+			if r.Method == http.MethodHead {
+				w.Header().Set("X-ST-Error", p.code)
+			}
 			reply(w, p.status, obj{"error": p.code})
 			return
 		}
@@ -195,6 +198,7 @@ func (a *app) registerAPI(mux *http.ServeMux, public bool) {
 		add("POST /api/links/{id}/approve", staff, approveChanges)
 		add("POST /api/links/{id}/batches", staff, createBatch)
 		add("GET /api/links/{id}/files", staff, filesList)
+		add("GET /api/links/{id}/batches/{batch}/download/{file}", staff, receivedDownload)
 		add("GET /api/events", staff, events)
 		add("POST /api/media", staff, putImage)
 		add("GET /api/admin", admin, adminInfo)

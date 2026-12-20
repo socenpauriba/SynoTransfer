@@ -23,35 +23,37 @@ import (
 )
 
 type File struct {
-	ID          string     `json:"id"`
-	Link        string     `json:"link"`
-	Batch       string     `json:"batch"`
-	Who         string     `json:"-"`
-	Name        string     `json:"name"`
-	Size        int64      `json:"size"`
-	Fingerprint string     `json:"fingerprint"`
-	Proof       string     `json:"proof,omitempty"`
-	Reserved    bool       `json:"-"`
-	Position    int64      `json:"position"`
-	State       string     `json:"state"`
-	Digest      string     `json:"digest"`
-	Receipt     string     `json:"receipt"`
-	Reason      string     `json:"reason"`
-	Created     time.Time  `json:"created"`
-	Changed     time.Time  `json:"changed"`
-	Retries     int        `json:"retries"`
-	Destination string     `json:"-"`
-	Attempted   bool       `json:"-"`
-	Pending     *time.Time `json:"pendingSince"`
-	Approver    string     `json:"-"`
-	Purged      bool       `json:"-"`
+	ID            string     `json:"id"`
+	Link          string     `json:"link"`
+	Batch         string     `json:"batch"`
+	Who           string     `json:"-"`
+	Name          string     `json:"name"`
+	Size          int64      `json:"size"`
+	Fingerprint   string     `json:"fingerprint"`
+	Proof         string     `json:"proof,omitempty"`
+	Reserved      bool       `json:"-"`
+	Position      int64      `json:"position"`
+	State         string     `json:"state"`
+	Digest        string     `json:"digest"`
+	Receipt       string     `json:"receipt"`
+	Reason        string     `json:"reason"`
+	Created       time.Time  `json:"created"`
+	Changed       time.Time  `json:"changed"`
+	Retries       int        `json:"retries"`
+	Destination   string     `json:"-"`
+	Attempted     bool       `json:"-"`
+	Pending       *time.Time `json:"pendingSince"`
+	Approver      string     `json:"-"`
+	Purged        bool       `json:"-"`
+	SavedIdentity string     `json:"-"`
+	SavedRevision string     `json:"-"`
 }
 
-const fileColumns = `id,link,batch,who,name,size,fingerprint,position,state,digest,receipt,reason,created,changed,retries,destination,attempted,pending_since,approver,purged,proof,reserved`
+const fileColumns = `id,link,batch,who,name,size,fingerprint,position,state,digest,receipt,reason,created,changed,retries,destination,attempted,pending_since,approver,purged,proof,reserved,saved_identity,saved_revision`
 
 func scanFile(row scanner) (f File, e error) {
 	e = row.Scan(&f.ID, &f.Link, &f.Batch, &f.Who, &f.Name, &f.Size, &f.Fingerprint, &f.Position, &f.State, &f.Digest, &f.Receipt, &f.Reason,
-		&f.Created, &f.Changed, &f.Retries, &f.Destination, &f.Attempted, &f.Pending, &f.Approver, &f.Purged, &f.Proof, &f.Reserved)
+		&f.Created, &f.Changed, &f.Retries, &f.Destination, &f.Attempted, &f.Pending, &f.Approver, &f.Purged, &f.Proof, &f.Reserved, &f.SavedIdentity, &f.SavedRevision)
 	return
 }
 func collectFiles(ctx context.Context, db dbOps, filter string, args ...any) ([]File, error) {
@@ -277,7 +279,7 @@ func createBatch(x *request) (any, error) {
 				return e
 			}
 		}
-		if _, e = tx.ExecContext(x, `INSERT INTO batches(id,link,who,fields,idempotency,request_digest) VALUES($1,$2,$3,$4,$5,$6)`, batch, l.ID, actor, toJSON(in.Fields), in.Key, digest); e != nil {
+		if _, e = tx.ExecContext(x, `INSERT INTO batches(id,link,who,fields,idempotency,request_digest,summary_due) VALUES($1,$2,$3,$4,$5,$6,$7)`, batch, l.ID, actor, toJSON(in.Fields), in.Key, digest, l.Kind == "request" && l.Opt.Notify); e != nil {
 			return e
 		}
 		stmt, e := tx.PrepareContext(x, `INSERT INTO files(id,link,batch,who,name,size,fingerprint,state,reserved) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`)
@@ -512,13 +514,14 @@ func uploadAction(x *request) (any, error) {
 	if x.read(&input) != nil {
 		return nil, invalid
 	}
-	var fid string
+	var fid, batch string
 	err := transact(x, x.db, func(tx *sql.Tx) error {
 		f, e := x.loadUpload(tx, true)
 		if e != nil {
 			return e
 		}
 		fid = f.ID
+		batch = f.Batch
 		if f.Purged || f.Attempted || !slices.Contains([]string{"uploading", "error"}, f.State) {
 			return fail(409, "locked")
 		}
@@ -549,5 +552,8 @@ func uploadAction(x *request) (any, error) {
 		return nil, err
 	}
 	wake(x.workerWake)
+	if input.Action == "cancel" && x.public {
+		x.batchNotice(x, batch)
+	}
 	return obj{"ok": true}, nil
 }
