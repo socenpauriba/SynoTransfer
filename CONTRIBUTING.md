@@ -31,3 +31,7 @@ Utilitza mostres generades, dominis reservats i carpetes fictícies. Reserva `.l
 Les proves automàtiques utilitzen l’adaptador local. Les proves sobre un NAS requereixen comptes de laboratori i autorització per a la carpeta concreta. Les dades de reproducció d’un problema de seguretat es comuniquen pel [canal privat](SECURITY.md).
 
 Quan obris una proposta, confirma que pots distribuir la teva contribució amb la [llicència del projecte](LICENSE).
+
+## Capçaleres del README
+
+Els botons d’idioma enllacen [la versió en anglès](README.md) i [la versió en català](README.ca.md). Si canvies el text de la capçalera o la imatge de marca, revisa [la plantilla](scripts/readme.cjs). Amb Playwright i Chromium disponibles, executa `node scripts/readme.cjs` des de l’arrel i comprova les dues imatges abans de publicar-les.

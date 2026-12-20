@@ -1,20 +1,33 @@
-# SynoTransfer
+[![SynoTransfer. Send and request files with your Synology NAS.](docs/cover-en.png)](docs/installation.en.md)
 
-SynoTransfer permet enviar fitxers des de l’ordinador, compartir originals d’un NAS Synology i demanar material amb un enllaç. L’equip entra al tauler amb el compte de Synology i un segon factor. Els destinataris fan servir la pàgina de l’enllaç sense entrar a DSM.
+<p align="center">
+  <a href="https://github.com/socenpauriba/SynoTransfer/stargazers"><img alt="Stars on GitHub" src="https://img.shields.io/github/stars/socenpauriba/SynoTransfer?style=for-the-badge&amp;label=Stars&amp;labelColor=0c4036&amp;color=a5d595"></a>
+  <a href="https://github.com/socenpauriba/SynoTransfer/forks"><img alt="Forks on GitHub" src="https://img.shields.io/github/forks/socenpauriba/SynoTransfer?style=for-the-badge&amp;label=Forks&amp;labelColor=0c4036&amp;color=a4f3d5"></a>
+  <a href="https://github.com/socenpauriba/SynoTransfer/graphs/contributors"><img alt="Contributors on GitHub" src="https://img.shields.io/github/contributors/socenpauriba/SynoTransfer?style=for-the-badge&amp;label=Contributors&amp;labelColor=0c4036&amp;color=ffb26f"></a>
+  <a href="README.ca.md"><img alt="Llegeix en català" src="docs/catala.svg"></a>
+</p>
 
-La versió `0.1.0-beta.1` funciona amb File Station i PostgreSQL. Es pot instal·lar en un entorn propi. La interfície i els correus estan disponibles en català i anglès.
+**SynoTransfer** is a self-hosted file transfer service for Synology NAS. Send a client a download link or ask them to upload files straight to a project folder. Recipients use their browser and never need a DSM account.
 
-| Operació | Què passa amb els fitxers |
+| What you want to do | How it works |
 |---|---|
-| Enviar | SynoTransfer conserva una còpia temporal fins que caduca o es retira l’enllaç. Només es publica el lot complet i verificat. |
-| Demanar | Cada fitxer es desa a la bústia o a la carpeta escollida. El remitent pot consultar els rebuts i reintentar només els fitxers que han fallat. |
-| Compartir | Es llegeixen els originals del NAS. Es pot exigir una aprovació per als canvis i excloure els fitxers nous de cada carpeta. |
+| Send files from your computer | Upload a batch and share it once every file has been verified. Temporary copies expire with the link. |
+| Request files | Choose the inbox or a folder where both you and the service account can write. Each file gets its own receipt after SynoTransfer reads it back from the NAS and verifies its SHA-256 checksum. Senders can retry just the files that failed. |
+| Share files already on the NAS | Link to the originals. Publish changes automatically or approve them first. New files are included by default, with a separate setting for each link. |
 
-L’administrador defineix la marca de la instal·lació i els límits dels enllaços. L’equip pot adaptar l’aspecte i el missatge de cada enviament o sol·licitud. El correu admet SMTP i Amazon SES. Fins que se selecciona un proveïdor, els missatges es queden a la bústia de proves.
+Your team signs in with individual Synology accounts and a second factor. An administrator sets access rules, link limits and default branding. Team members can change the design and message for each transfer or request.
 
-## Instal·lació
+The dashboard, public pages and email templates are available in English and Catalan. Choose SMTP or Amazon SES to send mail. The default test inbox keeps messages local.
 
-La [guia d’instal·lació](docs/installation.md) explica com preparar els comptes, generar els secrets, arrencar Docker Compose i separar els dos orígens HTTPS. Per executar el servidor directament calen Go 1.26 o posterior i PostgreSQL. Les utilitats de configuració i proves requereixen Python 3.10 o posterior.
+## Install SynoTransfer
+
+Follow the **[Docker Compose installation guide](docs/installation.en.md)** to set up File Station permissions, PostgreSQL and two HTTPS hostnames. Keep the team dashboard on your private network or VPN. Only the link pages need to be reachable by recipients.
+
+Version `0.1.0-beta.1` is a beta. Tests with a physical NAS cover concurrent uploads, reads after dashboard sign-out and partial downloads. Large batches of several hundred gigabytes, deployment on the target NAS and live mail delivery still need testing.
+
+## Build and test
+
+You need Go 1.26 or later and Python 3.10 or later. The server uses PostgreSQL.
 
 ```sh
 make all
@@ -22,18 +35,21 @@ bin/synotransfer version
 make test
 ```
 
-`make all` genera el binari i el paquet de codi font que serveix `/source`. Per crear paquets amb el binari, el codi i els avisos de llicència per a Linux (amd64 i arm64) i macOS (Apple Silicon), executa `make dist`. La [guia de proves](docs/testing.md) permet executar els tres circuits amb fitxers de mostra en una instal·lació local aïllada.
+`make all` builds the server and the source archive served at `/source`. Run `make dist` to package the binary, source and license notices for Linux (amd64 and arm64) and macOS (Apple Silicon).
 
-## Ús i manteniment
+## Documentation and contributions
 
-- [Funcionament, rols i límits de la beta](docs/beta.md)
-- [Operacions, incidències i restauració](docs/operations.md)
-- [Proves executades i validacions pendents](docs/testing.md)
-- [Contribucions i traduccions per PR](CONTRIBUTING.md)
-- [Comunicació privada d’incidències de seguretat](SECURITY.md)
+The detailed guides below are in Catalan.
 
-La prova amb un NAS real ha cobert aportacions simultànies, lectures amb la sessió personal tancada i baixades parcials. Encara cal mesurar lots de centenars de gigabytes, validar el desplegament amb Docker al dispositiu de destinació i comprovar els proveïdors de correu amb comptes autoritzats. L’[estudi inicial](docs/initial-overview.md) es conserva com a antecedent tècnic.
+- [Using the beta, permissions and limits](docs/beta.md)
+- [Operations, troubleshooting and recovery](docs/operations.md)
+- [Local tests and NAS measurements](docs/testing.md)
+- [Contributing code or a translation](CONTRIBUTING.md)
+- [Reporting a security issue privately](SECURITY.md)
+- [Original technical assessment](docs/initial-overview.md)
 
-## Llicència
+To add a language, copy [locales/en](locales/en) into a new language directory. Translate the values, preserve the placeholders and add the new files to the [source manifest](.dockerignore). Run `make all` and `go test -run TestCatalogs .` before opening a pull request.
 
-El projecte es distribueix amb la [GNU AGPLv3](LICENSE) (`AGPL-3.0-only`). Els [avisos de tercers](licenses/README.md) acompanyen el paquet de codi font. SynoTransfer és un projecte independent de Synology.
+## License
+
+SynoTransfer is an independent project licensed under the [GNU AGPLv3](LICENSE) (`AGPL-3.0-only`). It is unaffiliated with Synology. The source archive includes [third-party notices](licenses/README.md).

@@ -7,6 +7,7 @@
 !Dockerfile
 !LICENSE
 !Makefile
+!README.ca.md
 !README.md
 !SECURITY.md
 !admin.go
@@ -27,11 +28,16 @@
 !docs/benchmarking.md
 !docs/beta.md
 !docs/branding.md
+!docs/catala.svg
+!docs/cover-ca.png
+!docs/cover-en.png
 !docs/data-model.md
 !docs/deployment.md
 !docs/development-plan.md
 !docs/encryption.md
+!docs/english.svg
 !docs/initial-overview.md
+!docs/installation.en.md
 !docs/installation.md
 !docs/local-api-lab.md
 !docs/observability.md
@@ -120,6 +126,7 @@
 !scripts/compose
 !scripts/configure.py
 !scripts/distribute.py
+!scripts/readme.cjs
 !scripts/sandbox.py
 !tests/acceptance.py
 !tests/accessibility.cjs
