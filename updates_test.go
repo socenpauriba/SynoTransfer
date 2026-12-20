@@ -91,3 +91,33 @@ func TestUpdateContainerSocket(t *testing.T) {
 	check("ready")
 	check("busy")
 }
+
+func TestUpdateDuringResponse(t *testing.T) {
+	a := integration(t)
+	entered, finish, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	handle := a.endpoint(true, guest, func(x *request) (any, error) {
+		_, err := io.WriteString(x.w, "first chunk")
+		close(entered)
+		<-finish
+		if err != nil {
+			return nil, err
+		}
+		_, err = io.WriteString(x.w, " and last chunk")
+		return nil, err
+	})
+	rec := httptest.NewRecorder()
+	go func() {
+		defer close(done)
+		handle(rec, httptest.NewRequest("GET", "/test", nil))
+	}()
+	<-entered
+	state := a.prepareUpdate(t.Context())
+	close(finish)
+	<-done
+	if state != "busy" || rec.Code != 200 || rec.Body.String() != "first chunk and last chunk" {
+		t.Fatalf("interrupted response: %s (%d)", state, rec.Code)
+	}
+	if got := a.prepareUpdate(t.Context()); got != "ready" {
+		t.Fatalf("after response: %s", got)
+	}
+}

@@ -57,6 +57,7 @@
 !docs/technical-decisions.md
 !docs/testing.md
 !docs/transfer-engine.md
+!docs/updates.md
 !downloads.go
 !go.mod
 !go.sum

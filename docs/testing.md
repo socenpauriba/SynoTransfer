@@ -1,5 +1,13 @@
 # Proves de la beta
 
+## Actualització de contenidors
+
+Les [proves de l’actualitzador](../tests/test_updates.py) comproven les decisions abans de reiniciar un servei i els límits de la recuperació. A Linux, les [proves de l’aplicació](../updates_test.go) comproven també el canal local de control. Una resposta HTTP oberta, una pujada recent o una verificació en curs ajornen el canvi.
+
+En un entorn aïllat de GitHub, [la prova amb Docker Compose](../tests/docker_updates.py) instal·la una imatge, la substitueix, força una fallada d’arrencada i comprova que torna la versió anterior. Un canvi simulat de l’identificador de les migracions activa una còpia real de PostgreSQL i de la carpeta temporal. També es comprova que el contenidor de la base de dades continua sent el mateix i que una aturada manual es respecta.
+
+Abans de canviar l’etiqueta `main`, el procés de publicació instal·la la imatge del registre en un projecte nou. Fa servir dades fictícies, sense connectar-se a cap NAS. La verificació de l’accés a File Station correspon a cada instal·lació.
+
 ## Execució aïllada
 
 Calen Go 1.26 o posterior, Python 3.10 o posterior, PostgreSQL 16 amb `psql` i un rol local que pugui crear esquemes dins una base de proves. Executa les ordres des de l’arrel del repositori. Mantén les credencials de la base al mecanisme privat d’autenticació de PostgreSQL. Els exemples fan servir una connexió local per sòcol.

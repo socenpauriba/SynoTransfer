@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 from unittest.mock import patch
 
 from scripts import backup, configure, update
@@ -56,6 +57,22 @@ def main():
         os.getgid() or 10001,
         lambda _: "local-fixture-only",
     )
+    if sys.argv[1:] == ["--candidate"]:
+        # Pull the real multi-platform candidate through the same Docker path
+        # as the NAS. This worker has no access to the other job's local images.
+        update.CHANNEL = os.environ["IMAGE"] + ":sha-" + os.environ["GITHUB_SHA"]
+        update.SOURCE = os.environ["GITHUB_SERVER_URL"] + "/" + os.environ["GITHUB_REPOSITORY"]
+        update.update(install=True)
+        current = update.container()
+        actual = update.Image.inspect(current["Image"])
+        require(actual.revision == os.environ["GITHUB_SHA"])
+        require(actual.schema == os.environ["SCHEMA"])
+        require(update.PIN.read_text().strip() == actual.tag)
+        update.update()
+        require(update.container()["Id"] == current["Id"])
+        print("Registry candidate installed, healthy and unchanged on second check.")
+        return
+    require(len(sys.argv) == 1)
     first = build("st-local:first", "a", "1")
     second = build("st-local:second", "b", "1")
     broken = build("st-local:broken", "c", "1", broken=True)

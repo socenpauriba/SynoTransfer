@@ -145,6 +145,10 @@ jobs:
             python3 -B scripts/check_source.py
           done
           cmp "$RUNNER_TEMP/amd64.tar.gz" "$RUNNER_TEMP/arm64.tar.gz"
+      - name: Instal·la la imatge del registre en un projecte net
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: PYTHONPATH=. python3 -B tests/docker_updates.py --candidate
       - name: Publica el canvi validat si encara és al capdavant de main
         env:
           DIGEST: ${{ steps.build.outputs.digest }}

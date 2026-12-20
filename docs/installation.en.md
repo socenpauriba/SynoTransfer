@@ -32,7 +32,36 @@ scripts/compose config --quiet
 
 The setup script prompts for credentials locally. Store a separate protected backup of `private/`, especially the master key. The app uses your UID and GID, or `10001:10001` when configured as root. The database creates a restricted role on first start.
 
-## Start the services
+## Install the published image
+
+The [public image](https://github.com/socenpauriba/SynoTransfer/pkgs/container/synotransfer) supports Linux amd64 and arm64. To follow the latest tested build of `main`, start a fresh installation with these commands.
+
+```sh
+python3 -B scripts/update.py --install
+scripts/compose ps
+scripts/compose run --rm app check
+```
+
+Keep using `scripts/compose` so that Compose reads the selected image from `private/image.ref`. Run `python3 -B scripts/update.py --check` to pull the current build without restarting. The NAS needs outbound access to GitHub Container Registry. No GitHub credentials are required.
+
+To enable automatic updates, create a user-defined script in [DSM Task Scheduler](https://kb.synology.com/en-af/DSM/help/DSM/AdminCenter/system_taskscheduler?version=7). Use an account authorized to run Docker and access this private installation. Restrict write access to the project directory to trusted administrators. Adjust the path, run it once and check the result before scheduling it every 15 minutes.
+
+```sh
+set -eu
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+cd /volume1/docker/synotransfer
+exec python3 -B scripts/update.py
+```
+
+The updater skips stopped or busy applications. It validates the profile and replaces only the app during a brief interruption. It checks container health before recording the new version. If startup fails with the same database schema, it tries to restore the prior image. A failed build stays blocked until a different image arrives or you run `python3 -B scripts/update.py --retry`.
+
+Before a schema change, the updater stops the app and verifies a database and staging backup under `backups/`. Allow space and time for a complete copy. Keep separate backups of your keys and NAS files. If a migration may have run and startup fails, disable the task, restrict public access and inspect `private/update.pending` before recovery. Never run old code against a newer database. The [recovery guide](operations.md) and [updater reference](updates.md) are in Catalan.
+
+This task leaves the host scripts, Compose file and PostgreSQL image unchanged. Review those files separately when upgrading the installation kit. Periodically review space used by backups and retained images.
+
+## Build locally instead
+
+For a separate installation managed from source, use these commands after creating the profile.
 
 ```sh
 scripts/compose build app

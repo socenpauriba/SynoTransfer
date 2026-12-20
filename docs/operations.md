@@ -65,6 +65,8 @@ Amb PostgreSQL natiu, indica `PGHOST`, `PGPORT`, `PGUSER` i `PGDATABASE`. Utilit
 
 ## Actualització i retorn
 
-Atura l’aplicació i completa la còpia abans de canviar la versió. Construeix la imatge nova amb `scripts/compose build app`. Executa `scripts/compose run --rm app migrate`, comprova l’estat i arrenca amb `scripts/compose up -d app`. Les migracions es registren amb un resum. Si se n’ha modificat una, el servei s’atura.
+Si has instal·lat la imatge publicada amb `scripts/update.py --install`, segueix la [guia d’actualitzacions i recuperació del contenidor](updates.md). Per evitar que una compilació local substitueixi la referència desada, reserva les ordres de compilació per a instal·lacions manuals.
+
+En una instal·lació manual, atura l’aplicació i completa la còpia abans de canviar la versió. Construeix la imatge nova amb `scripts/compose build app`. Executa `scripts/compose run --rm app migrate`, comprova l’estat i arrenca amb `scripts/compose up -d app`. Les migracions es registren amb un resum. Si se n’ha modificat una, el servei s’atura.
 
 Per tornar enrere després d’una migració, recupera junts la versió anterior, la base i els fitxers temporals d’abans del canvi. Si la versió nova ja ha rebut material, conserva’n també una còpia i reconcilia els lliuraments abans de reobrir. No despleguis un binari antic sobre una base de dades d’una versió posterior.

@@ -22,6 +22,8 @@ Revisa els permisos heretats. La llista `nas.roots` limita l’explorador i el c
 
 Calen Docker Compose v2 en un amfitrió Linux, Python 3.10 o posterior per configurar el perfil i espai per a PostgreSQL, les còpies temporals i una reserva de disc. El model preveu 10 GiB de fitxers temporals i 2 GiB lliures. Ajusta `capacity` i `minFree` en bytes abans de crear el perfil. El directori temporal conté els fitxers sense xifratge propi. Situa’l en un volum privat i protegit.
 
+Per rebre l’última imatge validada de `main`, prepara el perfil amb els tres primers passos i segueix la [guia d’actualitzacions al NAS](updates.md). El quart pas mostra com compilar la imatge localment si prefereixes gestionar tu mateix les versions.
+
 1. Copia `deploy/installation.example.json` com a `installation.json`. És un fitxer local exclòs de Git.
 2. Canvia els dos orígens, la IP, el nom del certificat, l’usuari de servei, les arrels, la bústia i els comptes personals. Mantén les adreces d’escolta internes. Substitueix les adreces de correu o deixa-les buides si encara no disposes de proveïdor.
 3. Deixa `sourceURL` buit per servir el codi font del paquet. Si el substitueixes per un URL HTTPS, fes-lo apuntar al codi exacte de la versió desplegada, incloses les modificacions.
