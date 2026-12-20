@@ -314,7 +314,14 @@ func browse(x *request) (any, error) {
 	if len(search) > 200 {
 		return nil, invalid
 	}
-	st, _, err := x.settings(x)
+	dirOnly := q.Get("mode") == "receive"
+	var st Settings
+	var err error
+	if dirOnly {
+		st, err = x.storageSettings(x, p)
+	} else {
+		st, _, err = x.settings(x)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -322,7 +329,6 @@ func browse(x *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	dirOnly := q.Get("mode") == "receive"
 	list := []obj{}
 	next := -1
 	var writable bool
@@ -331,7 +337,7 @@ func browse(x *request) (any, error) {
 			return
 		}
 		if dirOnly {
-			if !n.Write || !nas.Allowed(n.Path, st.Receive) {
+			if (!n.Write && !x.sharedInbox(st, n.Path)) || !nas.Allowed(n.Path, st.Receive) {
 				return
 			}
 			_, svc, e := x.checkService(x, n.Path)
@@ -355,7 +361,7 @@ func browse(x *request) (any, error) {
 			}
 		}
 	} else {
-		if !nas.Allowed(p, st.Roots) || dirOnly && !nas.Allowed(p, st.Receive) {
+		if (dirOnly && !nas.Allowed(p, st.Receive)) || (!dirOnly && !nas.Allowed(p, st.Roots)) {
 			return nil, forbidden
 		}
 		folder, e := x.store.Stat(x, g, p)

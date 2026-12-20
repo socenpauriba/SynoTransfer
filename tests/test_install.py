@@ -35,6 +35,19 @@ class Installation(unittest.TestCase):
         with self.assertRaises(SystemExit):
             configure.check(self.spec)
 
+    def test_optional_permissions_require_booleans(self):
+        for key in ("discoverShares", "sharedInbox"):
+            nas = self.spec["nas"]
+            self.assertFalse(nas.pop(key))
+            configure.check(self.spec)
+            nas[key] = True
+            configure.check(self.spec)
+            for value in (1, "true", None):
+                nas[key] = value
+                with self.assertRaises(SystemExit):
+                    configure.check(self.spec)
+            nas[key] = False
+
     def test_domain_modes(self):
         self.assertNotIn("panelURL", self.spec)
         configure.check(self.spec)

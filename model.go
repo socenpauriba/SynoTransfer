@@ -53,6 +53,7 @@ type Settings struct {
 	Roots      []string          `json:"roots"`
 	Receive    []string          `json:"receive"`
 	Inbox      string            `json:"inbox"`
+	AutoShares bool              `json:"autoShares,omitempty"`
 	KeepDays   int               `json:"keepDays"`
 	AutoDelete bool              `json:"autoDelete"`
 	Provider   string            `json:"provider"`
@@ -68,7 +69,7 @@ func defaults(c Config) Settings {
 	request.Permanent = true
 	return Settings{Brand: Brand{Name: "SynoTransfer", Accent: "#164f42", Background: "#edf2ed", Font: "sans", Layout: "split"},
 		Policies: map[string]Policy{"send": base, "request": request, "share": base},
-		Roots:    c.NAS.Roots, Receive: c.NAS.Roots, Inbox: c.NAS.Inbox, KeepDays: 14, Provider: "capture",
+		Roots:    c.NAS.Roots, Receive: c.NAS.Roots, Inbox: c.NAS.Inbox, AutoShares: c.NAS.DiscoverShares, KeepDays: 14, Provider: "capture",
 		MaxFile: min(c.Capacity, 500_000_000_000), MaxBatch: min(c.Capacity, 1_000_000_000_000), MaxFiles: 10000, Language: "ca"}
 }
 func clean(s string, n int) bool {
@@ -96,7 +97,7 @@ func (p Policy) valid(kind string) bool {
 	return true
 }
 func (a *app) validSettings(s Settings) bool {
-	if !s.Brand.valid() || len(s.Policies) != 3 || s.KeepDays < 1 || s.KeepDays > 3650 || s.MaxFile < 1 || s.MaxFile > maxSize || s.MaxFile > s.MaxBatch ||
+	if (s.AutoShares && !a.cfg.NAS.DiscoverShares) || !s.Brand.valid() || len(s.Policies) != 3 || s.KeepDays < 1 || s.KeepDays > 3650 || s.MaxFile < 1 || s.MaxFile > maxSize || s.MaxFile > s.MaxBatch ||
 		s.MaxFile > a.cfg.Capacity || s.MaxBatch > 1<<52 || s.MaxFiles < 1 || s.MaxFiles > 50000 || len(s.Roots) > 100 || len(s.Receive) > 100 ||
 		!slices.Contains(a.providers(), s.Provider) || !nas.Allowed(s.Inbox, s.Receive) || !a.hasLang(s.Language) {
 		return false
@@ -267,7 +268,11 @@ func (a *app) settings(ctx context.Context) (Settings, int, error) {
 	if err == nil {
 		err = json.Unmarshal(data, &s)
 	}
-	if err == nil && (!a.validSettings(s)) {
+	// Turning discovery off at installation level also disables the saved preference.
+	if !a.cfg.NAS.DiscoverShares {
+		s.AutoShares = false
+	}
+	if err == nil && !a.validSettings(s) {
 		err = errors.New("invalid_settings")
 	}
 	return s, ver, err

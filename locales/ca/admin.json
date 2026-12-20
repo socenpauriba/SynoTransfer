@@ -37,6 +37,8 @@
   "storage": "Emmagatzematge",
   "folders": "Carpetes",
   "allowedRoots": "Carpetes que es poden explorar",
+  "sharedInboxHint": "Per demanar fitxers en aquesta bústia n’hi ha prou amb permís de lectura. El compte de servei s’encarrega de desar-los.",
+  "autoShares": "Inclou com a destinacions les altres carpetes compartides on tant l’usuari com el compte de servei poden escriure",
   "writeRoots": "Carpetes habilitades per a recepcions",
   "rootHint": "Escriu una ruta per línia dins les arrels configurades a la instal·lació.",
   "systemLimits": "Límits de la instal·lació",

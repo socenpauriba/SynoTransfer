@@ -163,13 +163,13 @@ func (a *app) process(ctx context.Context, f *File) {
 		}
 		user = f.Approver
 	}
-	g, _, e := a.canReceive(ctx, user, l.Opt.Destination, l.Opt.DestinationID)
+	access, _, e := a.canReceive(ctx, user, l.Opt.Destination, l.Opt.DestinationID)
 	if e != nil {
 		a.deliveryError(f, e)
 		return
 	}
 	// Bind the unique batch directory and every component below it before the first write.
-	dir, e := a.ensureFolder(ctx, g, user, l, f)
+	dir, e := a.ensureFolder(ctx, access, l, f)
 	if e != nil {
 		a.deliveryError(f, e)
 		return
@@ -181,22 +181,16 @@ func (a *app) process(ctx context.Context, f *File) {
 		return
 	}
 	f.Destination = dest
-	g, _, e = a.canReceive(ctx, user, l.Opt.Destination, l.Opt.DestinationID)
+	access, _, e = a.canReceive(ctx, user, l.Opt.Destination, l.Opt.DestinationID)
 	if e != nil {
 		a.deliveryError(f, e)
 		return
 	}
-	u, e := a.grant(ctx, user)
-	if e != nil {
+	if e = a.checkCreation(ctx, access, dir, name); e != nil {
 		a.deliveryError(f, e)
 		return
 	}
-	for _, account := range []nas.Grant{u, g} {
-		if e = a.store.CanCreate(ctx, account, dir, name); e != nil {
-			a.deliveryError(f, e)
-			return
-		}
-	}
+	g := access.service
 	if e = a.checkFolderChain(ctx, g, l, f); e != nil {
 		a.deliveryError(f, e)
 		return
@@ -248,7 +242,8 @@ func (a *app) deliveryError(f *File, e error) {
 		a.finish(f, "pending", code)
 	}
 }
-func (a *app) ensureFolder(ctx context.Context, g nas.Grant, user string, l Link, f *File) (string, error) {
+func (a *app) ensureFolder(ctx context.Context, access deliveryAccess, l Link, f *File) (string, error) {
+	g := access.service
 	// Serialize only directory allocation, not byte streams.
 	a.folderMu.Lock()
 	defer a.folderMu.Unlock()
@@ -265,14 +260,8 @@ func (a *app) ensureFolder(ctx context.Context, g nas.Grant, user string, l Link
 		var identity string
 		e = a.db.QueryRowContext(ctx, "SELECT identity FROM delivery_folders WHERE batch=$1 AND path=$2", f.Batch, full).Scan(&identity)
 		if errors.Is(e, sql.ErrNoRows) {
-			u, e := a.grant(ctx, user)
-			if e != nil {
+			if e = a.checkCreation(ctx, access, parent, part); e != nil {
 				return "", e
-			}
-			for _, actor := range []nas.Grant{u, g} {
-				if e = a.store.CanCreate(ctx, actor, parent, part); e != nil {
-					return "", e
-				}
 			}
 			created, e := a.store.Mkdir(ctx, g, parent, part)
 			if e != nil {
@@ -327,7 +316,7 @@ func (a *app) reconcile(ctx context.Context, l Link, f *File) {
 		a.finish(f, "uncertain", "verification")
 		return
 	}
-	s, _, e := a.settings(ctx)
+	s, e := a.storageSettings(ctx, l.Opt.Destination)
 	if e != nil || !nas.Allowed(l.Opt.Destination, s.Receive) {
 		a.finish(f, "uncertain", "verification")
 		return

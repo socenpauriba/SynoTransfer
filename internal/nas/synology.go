@@ -17,15 +17,18 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/text/unicode/norm"
 )
 
 type Synology struct {
-	endpoint string
-	client   *http.Client
-	roots    []string
+	endpoint   string
+	client     *http.Client
+	roots      []string
+	shareMu    sync.Mutex
+	discovered []string
 }
 
 // Use SNI and strict certificate validation with a fixed private address.
@@ -51,8 +54,8 @@ func NewSynology(host, ip string, port int, roots []string) (*Synology, error) {
 		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 100 * time.Second,
 		IdleConnTimeout: 45 * time.Second, MaxIdleConnsPerHost: 6, MaxConnsPerHost: 20, DisableCompression: true,
 	}
-	return &Synology{"https://" + net.JoinHostPort(host, portStr) + "/webapi/entry.cgi",
-		&http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, roots}, nil
+	return &Synology{endpoint: "https://" + net.JoinHostPort(host, portStr) + "/webapi/entry.cgi",
+		client: &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, roots: append([]string(nil), roots...)}, nil
 }
 
 type parameters map[string]any
@@ -232,8 +235,69 @@ func (r synoRow) node(p string) (Node, error) {
 
 var additional = []string{"size", "perm", "time", "owner"}
 
+// A configured path such as /Studio/Inbox must never make the rest of
+// /Studio accessible through discovery, even when DSM returns a case alias.
+func (s *Synology) eligibleShare(p string) bool {
+	if !Valid(p) || strings.Count(p, "/") != 1 || strings.HasPrefix(p, "/@") || strings.HasPrefix(p, "/#") {
+		return false
+	}
+	for _, reserved := range []string{"/docker", "/home", "/homes"} {
+		if strings.EqualFold(p, reserved) {
+			return false
+		}
+	}
+	for _, root := range s.roots {
+		first, _, _ := strings.Cut(root[1:], "/")
+		if strings.EqualFold(p, "/"+first) {
+			return false
+		}
+	}
+	return true
+}
+
+// WritableShares refreshes the optional receive scope from the service
+// account. A failed refresh revokes the previous scope. Operations on fixed
+// paths do not wait for discovery, even if File Station is slow.
+func (s *Synology) WritableShares(ctx context.Context, service Grant) ([]string, error) {
+	s.shareMu.Lock()
+	defer s.shareMu.Unlock()
+	s.discovered = nil
+	if service.ID == "" {
+		return nil, Denied
+	}
+	var data struct {
+		Shares []synoRow `json:"shares"`
+		Total  int       `json:"total"`
+	}
+	if err := s.call(ctx, service, "FileStation.List", "list_share", 2, parameters{"onlywritable": true, "limit": 100, "offset": 0}, &data); err != nil {
+		return nil, err
+	}
+	if data.Shares == nil || data.Total != len(data.Shares) || len(data.Shares) > 100 {
+		return nil, Offline
+	}
+	var roots []string
+	for _, row := range data.Shares {
+		p := norm.NFC.String(row.Path)
+		if row.Code != 0 || row.Directory == nil || !*row.Directory || !s.eligibleShare(p) || p != "/"+norm.NFC.String(row.Name) || Allowed(p, roots) {
+			continue
+		}
+		roots = append(roots, p)
+	}
+	s.discovered = append([]string(nil), roots...)
+	return roots, nil
+}
+
+func (s *Synology) allowed(p string) bool {
+	if Allowed(p, s.roots) {
+		return true
+	}
+	s.shareMu.Lock()
+	defer s.shareMu.Unlock()
+	return Allowed(p, s.discovered)
+}
+
 func (s *Synology) Stat(ctx context.Context, g Grant, p string) (Node, error) {
-	if !Allowed(p, s.roots) {
+	if !s.allowed(p) {
 		return Node{}, Denied
 	}
 	var data listResponse
@@ -246,7 +310,7 @@ func (s *Synology) Stat(ctx context.Context, g Grant, p string) (Node, error) {
 	return data.Files[0].node(p)
 }
 func (s *Synology) List(ctx context.Context, g Grant, p string, offset, limit int) ([]Node, int, error) {
-	if !Allowed(p, s.roots) || offset < 0 || limit < 1 || limit > 1000 {
+	if !s.allowed(p) || offset < 0 || limit < 1 || limit > 1000 {
 		return nil, 0, Denied
 	}
 	var data listResponse
@@ -267,14 +331,14 @@ func (s *Synology) List(ctx context.Context, g Grant, p string, offset, limit in
 	return nodes, data.Total, nil
 }
 func (s *Synology) CanCreate(ctx context.Context, g Grant, folder, name string) error {
-	if !Allowed(folder, s.roots) || !Component(name) {
+	if !s.allowed(folder) || !Component(name) {
 		return Denied
 	}
 	return s.call(ctx, g, "FileStation.CheckPermission", "write", 3, parameters{"path": folder, "filename": name, "create_only": true}, nil)
 }
 func (s *Synology) Mkdir(ctx context.Context, g Grant, folder, name string) (Node, error) {
 	p, err := Child(folder, name)
-	if err != nil || !Allowed(folder, s.roots) {
+	if err != nil || !s.allowed(folder) {
 		return Node{}, Denied
 	}
 	var result struct {
@@ -292,7 +356,7 @@ func (s *Synology) Mkdir(ctx context.Context, g Grant, folder, name string) (Nod
 	return s.Stat(ctx, g, p)
 }
 func (s *Synology) Put(ctx context.Context, g Grant, folder, name string, src io.Reader, length int64) error {
-	if !Allowed(folder, s.roots) || !Component(name) || length < 0 {
+	if !s.allowed(folder) || !Component(name) || length < 0 {
 		return Denied
 	}
 	if err := s.CanCreate(ctx, g, folder, name); err != nil {
@@ -328,7 +392,7 @@ func (s *Synology) Put(ctx context.Context, g Grant, folder, name string, src io
 	return parse(res, nil, false)
 }
 func (s *Synology) Open(ctx context.Context, g Grant, p string, offset, length, total int64) (io.ReadCloser, error) {
-	if !Allowed(p, s.roots) || offset < 0 || length < 0 || offset > total || length > total-offset {
+	if !s.allowed(p) || offset < 0 || length < 0 || offset > total || length > total-offset {
 		return nil, Denied
 	}
 	q := args("FileStation.Download", "download", 2, parameters{"path": []string{p}, "mode": "download"})

@@ -59,13 +59,15 @@ type Config struct {
 	GrantHours     int                   `json:"grantHours"`
 	Team           map[string]TeamMember `json:"team"`
 	NAS            struct {
-		Host         string   `json:"host"`
-		IP           string   `json:"ip"`
-		Port         int      `json:"port"`
-		Service      string   `json:"service"`
-		PasswordFile string   `json:"passwordFile"`
-		Roots        []string `json:"roots"`
-		Inbox        string   `json:"inbox"`
+		Host           string   `json:"host"`
+		IP             string   `json:"ip"`
+		Port           int      `json:"port"`
+		Service        string   `json:"service"`
+		PasswordFile   string   `json:"passwordFile"`
+		Roots          []string `json:"roots"`
+		Inbox          string   `json:"inbox"`
+		SharedInbox    bool     `json:"sharedInbox,omitempty"`
+		DiscoverShares bool     `json:"discoverShares,omitempty"`
 	} `json:"nas"`
 	SandboxDir string                       `json:"sandboxDir"`
 	SandboxACL map[string]map[string]string `json:"sandboxACL"`

@@ -467,3 +467,122 @@ func TestLiveProgressDoesNotExtendSession(t *testing.T) {
 		t.Fatal("poll identifier exposed a private request")
 	}
 }
+
+func TestSharedInboxDelegatesOnlyExactInbox(t *testing.T) {
+	a := integration(t)
+	ctx := t.Context()
+	a.cfg.NAS.SharedInbox = true
+	s, rev, e := a.settings(ctx)
+	must(t, e)
+	info, e := me(testRequest(a, ctx, "reader", obj{}))
+	must(t, e)
+	if info.(obj)["settings"].(Settings).Inbox != s.Inbox {
+		t.Fatal("reader cannot use the shared inbox")
+	}
+	input := linkInput{Kind: "request", Options: Options{Title: "Inbox", Brand: s.Brand, Protection: "open", Days: 7, Language: "ca"}, SettingsRevision: rev}
+	v, e := createLink(testRequest(a, ctx, "reader", input))
+	must(t, e)
+	l := v.(Link)
+	if l.Opt.Destination != s.Inbox || l.Opt.DestinationID == "" {
+		t.Fatal("missing destination binding")
+	}
+	guest := sha(ticket())
+	execSQL(t, a, `INSERT INTO visitors(id,link,revision,expires) VALUES($1,$2,1,now()+interval '1 day')`, guest, l.ID)
+	stage(t, a, l, guest, "nested/media.bin", "hello")
+	f := processOne(t, a, "saved")
+	content, e := os.ReadFile(filepath.Join(a.cfg.SandboxDir, f.Destination))
+	must(t, e)
+	if string(content) != "hello" || !f.Purged || !strings.HasPrefix(f.Destination, s.Inbox+"/ST-") {
+		t.Fatal("wrong delivery")
+	}
+	for _, p := range []string{"/Studio/Project", filepath.Dir(f.Destination), s.Inbox + "/ST-" + f.Batch} {
+		input.Options.Destination = p
+		if _, err := createLink(testRequest(a, ctx, "reader", input)); !errors.Is(err, nas.Denied) {
+			t.Fatalf("write delegation escaped to %s: %v", p, err)
+		}
+	}
+	x := testRequest(a, ctx, "reader", obj{})
+	x.r.URL.RawQuery = "mode=receive&path=/Studio/Inbox"
+	b, e := browse(x)
+	must(t, e)
+	if !b.(obj)["canReceive"].(bool) || len(b.(obj)["nodes"].([]obj)) != 0 {
+		t.Fatal("read-only child selectable")
+	}
+	for _, who := range []string{"reader", "service"} {
+		stage(t, a, l, guest, who+"-blocked.txt", "private")
+		a.cfg.SandboxACL[who][s.Inbox] = map[string]string{"reader": "", "service": "r"}[who]
+		if f := processOne(t, a, "pending"); f.Attempted || f.Purged {
+			t.Fatal("delivery after permission change")
+		}
+		delete(a.cfg.SandboxACL[who], s.Inbox)
+	}
+	installSettings(t, a, func(s *Settings) { s.Inbox = "/Studio/Project" })
+	for _, p := range []string{s.Inbox, "/Studio/Project"} {
+		if _, _, e := a.canReceive(ctx, "reader", p, ""); !errors.Is(e, nas.Denied) {
+			t.Fatal("delegation moved with policy")
+		}
+	}
+}
+
+type discoveredStorage struct {
+	nas.Storage
+	roots []string
+	calls int
+}
+
+func (d *discoveredStorage) WritableShares(_ context.Context, g nas.Grant) ([]string, error) {
+	d.calls++
+	if g.User != "service" {
+		return nil, nas.Denied
+	}
+	if d.calls == 1 {
+		return nil, nas.Expired
+	}
+	return d.roots, nil
+}
+
+func TestOptionalDestinationsRespectBothGrants(t *testing.T) {
+	a := integration(t)
+	ctx := t.Context()
+	d := &discoveredStorage{Storage: a.store, roots: []string{"/Other"}}
+	a.store = d
+	must(t, os.Mkdir(filepath.Join(a.cfg.SandboxDir, "Other"), 0700))
+	for _, user := range []string{"editor", "reader", "service"} {
+		a.cfg.SandboxACL[user]["/Other"] = "rw"
+	}
+	allowed := func(who string, want bool) {
+		t.Helper()
+		_, _, err := a.canReceive(ctx, who, "/Other", "")
+		if (err == nil) != want {
+			t.Fatalf("%s wanted %t, got %v", who, want, err)
+		}
+	}
+	allowed("editor", false)
+	if d.calls != 0 {
+		t.Fatal("discovery used without opt-in")
+	}
+	a.cfg.NAS.DiscoverShares = true
+	installSettings(t, a, func(s *Settings) { s.AutoShares = true })
+	allowed("editor", true)
+	if d.calls != 2 {
+		t.Fatal("service grant was not renewed")
+	}
+	a.cfg.SandboxACL["reader"]["/Other"] = "r"
+	allowed("reader", false)
+	a.cfg.SandboxACL["service"]["/Other"] = "r"
+	allowed("editor", false)
+	a.cfg.SandboxACL["service"]["/Other"] = "rw"
+	for _, mode := range []string{"browse", "receive"} {
+		x := testRequest(a, ctx, "editor", obj{})
+		x.r.URL.RawQuery = "mode=" + mode + "&path=/Other"
+		_, e := browse(x)
+		if (e == nil) != (mode == "receive") {
+			t.Fatalf("unexpected %s access: %v", mode, e)
+		}
+	}
+	d.roots = nil
+	allowed("editor", false)
+	d.roots = []string{"/Other"}
+	installSettings(t, a, func(s *Settings) { s.AutoShares = false })
+	allowed("editor", false)
+}

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -126,5 +127,39 @@ func TestAuthorizedLab(t *testing.T) {
 			}
 			t.Logf("identity %d checked %d destinations", i, len(cfg.Names))
 		}()
+	}
+}
+
+func TestDiscoverWritableShares(t *testing.T) {
+	cases := []string{"/photos", "/images", "/photos", "/home", "/homes", "/Docker", "/Restricted", "/restricted", "/Restricted/More", "/bad/../path", "/@system", "/#recycle"}
+	var entries []map[string]any
+	for _, p := range cases {
+		entries = append(entries, map[string]any{"name": p[1:], "path": p, "isdir": true})
+	}
+	var refused atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.RawQuery != "" || r.FormValue("method") != "list_share" || r.FormValue("onlywritable") != "true" || r.Header.Get("Cookie") != "id=service" {
+			t.Error("wrong request")
+		}
+		if refused.Load() {
+			w.Write([]byte(`{"success":false,"error":{"code":119}}`))
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"shares": entries, "total": len(entries)}})
+	}))
+	defer server.Close()
+	s := &Synology{endpoint: server.URL, client: server.Client(), roots: []string{"/Restricted/Inbox"}}
+	ctx := t.Context()
+	if s.allowed("/photos") {
+		t.Fatal("discovery was not requested")
+	}
+	extra, err := s.WritableShares(ctx, Grant{ID: "service"})
+	if err != nil || strings.Join(extra, ",") != "/photos,/images" || !s.allowed("/photos/a") || s.allowed("/Restricted/More") {
+		t.Fatalf("unexpected shares: %v %v", extra, err)
+	}
+	refused.Store(true)
+	_, err = s.WritableShares(ctx, Grant{ID: "service"})
+	if !errors.Is(err, Expired) || s.allowed("/photos/a") || !s.allowed("/Restricted/Inbox") {
+		t.Fatal("kept stale scope or lost explicit root")
 	}
 }

@@ -24,7 +24,9 @@
     "service": "transfer_delivery",
     "passwordFile": "/run/synotransfer/nas.key",
     "roots": ["/Studio/Inbox", "/Studio/Projects"],
-    "inbox": "/Studio/Inbox"
+    "inbox": "/Studio/Inbox",
+    "sharedInbox": false,
+    "discoverShares": false
   },
   "mail": {
     "from": "files@example.org",

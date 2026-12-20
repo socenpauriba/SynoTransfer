@@ -27,6 +27,8 @@ def check(config):
     ):
         raise SystemExit("Cal conservar les rutes i els ports interns del model de Compose.")
     nas = config["nas"]
+    if any(not isinstance(nas.get(k, False), bool) for k in ("sharedInbox", "discoverShares")):
+        raise SystemExit("Els valors de sharedInbox i discoverShares han de ser true o false.")
     if not ipaddress.ip_address(nas["ip"]).is_private or not nas["host"] or not nas["service"]:
         raise SystemExit("Comprova la IP privada, el certificat i el compte de servei.")
     urls = [config["publicURL"]]

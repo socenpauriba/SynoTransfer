@@ -12,6 +12,15 @@ Use a Linux host with Docker Compose v2, Python 3.10 or later and access to Syno
 
 Check inherited permissions. Use File Station paths such as `/Studio/Inbox` in `nas.roots`. The NAS certificate must be valid for `nas.host`. SynoTransfer connects to the private address `nas.ip` and checks the certificate against that hostname.
 
+### Shared inbox and additional destinations
+
+By default, the team member and the service account both need write access to the destination. The installation profile supports two optional settings under `nas`.
+
+- Set `"sharedInbox": true` to let team members who can read `nas.inbox` request files there. The service account saves each batch in a new folder. The exception only applies while that exact path is the default inbox. All other destinations, including subfolders, still require write access for both accounts.
+- Set `"discoverShares": true` to ask File Station for other shared folders the service account can write to. Members can select a destination only if they also have write access. Discovery excludes `home`, `homes`, `docker` and shares already covered by any path in `nas.roots`. Administrators can turn discovery off in storage settings. The list of folders allowed for publishing originals stays unchanged.
+
+Everyone with read access to a shared inbox can see other people's deliveries. Keep temporary and pending files in private folders outside the inbox. Test access with a regular account before making the service available.
+
 The default staging area holds 10 GiB and reserves another 2 GiB of free space. Adjust `capacity` and `minFree` in bytes. Use a protected volume because staged files are stored in plaintext. A request needs space for each individual file. A temporary send needs space for the entire batch.
 
 ## Prepare the installation

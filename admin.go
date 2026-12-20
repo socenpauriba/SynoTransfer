@@ -79,7 +79,7 @@ func adminInfo(x *request) (any, error) {
 		}
 		mails = append(mails, obj{"id": key, "kind": kind, "provider": provider, "status": status, "created": created, "attempts": attempts, "preview": preview})
 	}
-	return obj{"settings": st, "revision": rev, "limits": x.cfg.NAS.Roots, "capacity": x.cfg.Capacity, "pending": visible, "pendingLinks": contexts, "restricted": len(files) - len(visible), "providers": x.providers(), "mail": mails, "from": x.cfg.Mail.From}, rows.Err()
+	return obj{"settings": st, "revision": rev, "limits": x.cfg.NAS.Roots, "canDiscover": x.cfg.NAS.DiscoverShares, "sharedInbox": x.cfg.NAS.SharedInbox && st.Inbox == x.cfg.NAS.Inbox, "capacity": x.cfg.Capacity, "pending": visible, "pendingLinks": contexts, "restricted": len(files) - len(visible), "providers": x.providers(), "mail": mails, "from": x.cfg.Mail.From}, rows.Err()
 }
 func updateAdmin(x *request) (any, error) {
 	var in struct {
@@ -100,22 +100,8 @@ func updateAdmin(x *request) (any, error) {
 		return nil, forbidden
 	}
 	if in.Settings.Inbox != old.Inbox {
-		g, e := x.grant(x, x.user)
-		if e != nil {
-			return nil, e
-		}
-		n, e := x.store.Stat(x, g, in.Settings.Inbox)
-		if e != nil || !n.Dir || !n.Write {
+		if _, _, err := x.receiveAccess(x, in.Settings, x.user, in.Settings.Inbox, ""); err != nil {
 			return nil, forbidden
-		}
-		svc, r, e := x.checkService(x, in.Settings.Inbox)
-		if e != nil || !r.Dir || !r.Write || n.Identity != r.Identity {
-			return nil, forbidden
-		}
-		for _, grant := range []nas.Grant{g, svc} {
-			if err := x.store.CanCreate(x, grant, r.Path, "ST-"+id()+".check"); err != nil {
-				return nil, err
-			}
 		}
 	}
 	err := transact(x, x.db, func(tx *sql.Tx) error {

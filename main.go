@@ -144,8 +144,14 @@ func run() error {
 	}
 	defer a.close()
 	if cmd == "check" {
-		_, _, e = a.checkService(ctx, c.NAS.Inbox)
-		return e
+		g, n, err := a.checkService(ctx, c.NAS.Inbox)
+		if err != nil {
+			return err
+		}
+		if n.Path != c.NAS.Inbox || !n.Dir || !n.Read || !n.Write || n.Identity == "" {
+			return errors.New("inbox_not_writable")
+		}
+		return a.store.CanCreate(ctx, g, n.Path, "ST-"+id()+".check")
 	}
 	if e = a.singleInstance(ctx); e != nil {
 		return e

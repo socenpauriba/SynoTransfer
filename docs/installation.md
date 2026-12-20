@@ -16,7 +16,16 @@ Prepara un domini amb HTTPS. Per defecte, l’arrel obre el tauler i cada enlla�
 | Compte de servei | Lectura, creació de subcarpetes i escriptura només dins les destinacions habilitades. Necessita tornar a llegir el resultat per verificar-lo. |
 | Administrador de SynoTransfer | Compte personal amb `admin` al fitxer de configuració. Per resoldre un lliurament ha de poder escriure a la carpeta original. |
 
-Revisa els permisos heretats. La llista `nas.roots` limita l’explorador i el compte de servei. A l’administració pots restringir-la i triar quines carpetes admeten recepcions. Tria arrels amb rutes de File Station, com `/Studio/Inbox`. Una ruta del sistema de fitxers del contenidor no és una ruta de File Station.
+Revisa els permisos heretats. La llista `nas.roots` limita les carpetes d’origen i les destinacions fixes. A l’administració pots restringir-la i triar quines carpetes admeten recepcions. Tria arrels amb rutes de File Station, com `/Studio/Inbox`. Una ruta del sistema de fitxers del contenidor no és una ruta de File Station.
+
+### Bústia comuna i altres destinacions
+
+Per defecte, SynoTransfer comprova que tant el membre de l’equip com el compte de servei puguin escriure a la destinació. Pots ajustar dues opcions de `nas` al fitxer d’instal·lació.
+
+- Amb `"sharedInbox": true`, el membre de l’equip només necessita lectura a `nas.inbox` per demanar-hi fitxers. El servei els desa en una carpeta nova per a cada lot. La regla s’aplica mentre aquesta ruta exacta sigui la bústia predeterminada. Si tries una altra destinació, fins i tot una subcarpeta, cal que tots dos comptes hi puguin escriure.
+- Amb `"discoverShares": true`, el selector de destinacions consulta a File Station les carpetes compartides on pot escriure el compte de servei. L’usuari només pot triar carpetes on també pugui escriure. Queden fora `home`, `homes`, `docker` i les unitats que ja tenen rutes a `nas.roots`. Pots desactivar la detecció al tauler d’administració, a l’apartat d’emmagatzematge. Per publicar originals, continua vigent la llista de carpetes autoritzades.
+
+Tothom amb lectura de la bústia pot veure els lliuraments dels altres. Mantén les dades temporals i els fitxers pendents en carpetes privades fora de la bústia. Comprova els permisos amb un compte normal abans d’obrir el servei.
 
 ## Docker Compose
 

@@ -147,6 +147,8 @@ function storageEditor(s, info, metrics) {
  ${field('allowedRoots', area('roots', s.roots.join('\n'), 'required'))}
  ${field('writeRoots', area('receive', s.receive.join('\n'), 'required'))}
  ${field('inbox', text('inbox', s.inbox, 'required'))}
+ ${info.sharedInbox ? `<p class="muted">${t('sharedInboxHint')}</p>` : ''}
+ ${info.canDiscover ? check('autoShares', 'autoShares', s.autoShares) : ''}
  <div class="section stack"><h2>${t('systemLimits')}</h2><p class="muted">${t('progressiveLimit')}</p>
  <div class="two-fields">${field('maxFile', num('maxFile', units(s.maxFile), units(info.capacity), 'any'))}${field('maxBatch', num('maxBatch', units(s.maxBatch), units(2 ** 52), 'any'))}</div>
  ${field('maxFiles', num('maxFiles', s.maxFiles, 50000))}</div>
@@ -313,6 +315,7 @@ export async function adminPage(ctx) {
         maxFiles: +input.maxFiles,
         keepDays: +input.keepDays,
         autoDelete: !!input.autoDelete,
+        autoShares: !!input.autoShares,
       })
     }
     if (section === 'mail') next.provider = input.provider

@@ -156,13 +156,16 @@ func (a *app) checkService(ctx context.Context, p string) (nas.Grant, nas.Node, 
 		if !errors.Is(e, nas.Expired) {
 			return g, n, e
 		}
-		a.smu.Lock()
-		if a.service.ID == g.ID {
-			a.service = nas.Grant{}
-		}
-		a.smu.Unlock()
+		a.forgetService(g)
 	}
 	return nas.Grant{}, nas.Node{}, nas.Expired
+}
+func (a *app) forgetService(g nas.Grant) {
+	a.smu.Lock()
+	defer a.smu.Unlock()
+	if a.service.ID == g.ID {
+		a.service = nas.Grant{}
+	}
 }
 func (a *app) grant(ctx context.Context, user string) (nas.Grant, error) {
 	if _, ok := a.member(user); !ok {
@@ -180,40 +183,109 @@ func (a *app) grant(ctx context.Context, user string) (nas.Grant, error) {
 	}
 	return g, nil
 }
-func (a *app) canReceive(ctx context.Context, user, p, identity string) (nas.Grant, nas.Node, error) {
+
+// Resolve extra destinations at use time. Never persist discovered shares
+// in the policy or add them to the list of publishable originals.
+func (a *app) storageSettings(ctx context.Context, p string) (Settings, error) {
+	s, _, err := a.settings(ctx)
+	if err != nil || !s.AutoShares || nas.Allowed(p, a.cfg.NAS.Roots) {
+		return s, err
+	}
+	discovery, ok := a.store.(interface {
+		WritableShares(context.Context, nas.Grant) ([]string, error)
+	})
+	if !ok {
+		return s, nil
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		g, e := a.serviceGrant(ctx)
+		if e != nil {
+			return s, e
+		}
+		roots, e := discovery.WritableShares(ctx, g)
+		if errors.Is(e, nas.Expired) {
+			a.forgetService(g)
+			continue
+		}
+		if e != nil {
+			return s, e
+		}
+		s.Receive = append(s.Receive, roots...)
+		return s, nil
+	}
+	return s, nas.Expired
+}
+
+// Shared delivery is confined to the exact installation inbox. Changing
+// the default in the dashboard never delegates writes to another path.
+func (a *app) sharedInbox(s Settings, p string) bool {
+	return a.cfg.NAS.SharedInbox && p == a.cfg.NAS.Inbox && p == s.Inbox
+}
+
+type deliveryAccess struct {
+	service nas.Grant
+	user    string
+	shared  bool
+}
+
+func (a *app) canReceive(ctx context.Context, user, p, identity string) (deliveryAccess, nas.Node, error) {
+	s, e := a.storageSettings(ctx, p)
+	if e != nil {
+		return deliveryAccess{}, nas.Node{}, e
+	}
+	return a.receiveAccess(ctx, s, user, p, identity)
+}
+
+func (a *app) receiveAccess(ctx context.Context, s Settings, user, p, identity string) (deliveryAccess, nas.Node, error) {
+	var none deliveryAccess
 	var zero nas.Node
-	s, _, e := a.settings(ctx)
-	if e != nil || !nas.Allowed(p, s.Receive) {
-		return nas.Grant{}, zero, nas.Denied
+	if !nas.Allowed(p, s.Receive) {
+		return none, zero, nas.Denied
 	}
 	u, e := a.grant(ctx, user)
 	if e != nil {
-		return nas.Grant{}, zero, e
+		return none, zero, e
 	}
 	folder, e := a.store.Stat(ctx, u, p)
 	if e != nil {
-		return nas.Grant{}, zero, e
+		return none, zero, e
 	}
-	if !folder.Dir || !folder.Write || folder.Identity == "" || folder.Path != p {
-		return nas.Grant{}, zero, nas.Denied
+	shared := a.sharedInbox(s, p)
+	if !folder.Dir || !folder.Read || (!shared && !folder.Write) || folder.Identity == "" || folder.Path != p {
+		return none, zero, nas.Denied
 	}
 	if identity != "" && identity != folder.Identity {
-		return nas.Grant{}, zero, nas.Changed
+		return none, zero, nas.Changed
 	}
 	g, n, e := a.checkService(ctx, p)
 	if e != nil {
-		return nas.Grant{}, zero, e
+		return none, zero, e
 	}
-	if !n.Dir || !n.Write || n.Identity != folder.Identity || n.Path != p {
-		return nas.Grant{}, zero, nas.Denied
+	if !n.Dir || !n.Read || !n.Write || n.Identity != folder.Identity || n.Path != p {
+		return none, zero, nas.Denied
 	}
-	name := "ST-" + id() + ".check"
-	for _, account := range []nas.Grant{u, g} {
-		if e = a.store.CanCreate(ctx, account, p, name); e != nil {
-			return nas.Grant{}, zero, e
+	access := deliveryAccess{service: g, user: user, shared: shared}
+	if e = a.checkCreation(ctx, access, p, "ST-"+id()+".check"); e != nil {
+		return none, zero, e
+	}
+	return access, folder, nil
+}
+
+// Only the worker creates children of a validated, unique batch directory.
+// The service account never substitutes for the member's active NAS grant.
+func (a *app) checkCreation(ctx context.Context, access deliveryAccess, folder, name string) error {
+	u, err := a.grant(ctx, access.user)
+	if err != nil {
+		return err
+	}
+	if !access.shared {
+		if err = a.store.CanCreate(ctx, u, folder, name); err != nil {
+			return err
 		}
+	} else if !nas.Inside(folder, a.cfg.NAS.Inbox) {
+		return nas.Denied
 	}
-	return g, folder, nil
+	return a.store.CanCreate(ctx, access.service, folder, name)
 }
 func wake(ch chan struct{}) {
 	select {

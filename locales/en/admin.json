@@ -37,6 +37,8 @@
   "storage": "Storage",
   "folders": "Folders",
   "allowedRoots": "Folders available for browsing",
+  "sharedInboxHint": "Team members with read access to this inbox can request files here. The service account saves the files.",
+  "autoShares": "Include other shared folders as destinations when both the team member and the service account can write to them",
   "writeRoots": "Enabled destinations",
   "rootHint": "Enter one path per line within the roots configured for this installation.",
   "systemLimits": "Installation limits",
