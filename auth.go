@@ -56,7 +56,7 @@ func bootstrap(x *request) (any, error) {
 }
 func login(x *request) (any, error) {
 	var in struct{ User, Password, OTP string }
-	if x.read(&in) != nil || len(in.Password) > 512 || len(in.OTP) > 16 || in.Password == "" || !userPattern.MatchString(in.User) {
+	if x.read(&in) != nil || len(in.Password) > 512 || len(in.OTP) > 16 || in.Password == "" || !x.cfg.validLoginName(in.User) {
 		return nil, invalid
 	}
 	if !x.allowed(x, "login:"+x.ip(), 30, 10*time.Minute) || !x.allowed(x, "account:"+in.User, 10, 10*time.Minute) {

@@ -56,6 +56,20 @@ def check(config):
     if any(n.casefold() == nas["service"].casefold() for n in config["team"]):
         raise SystemExit("El compte tècnic ha de quedar fora de l’equip.")
     base = "/run/synotransfer/"
+    if "directory" in nas:
+        directory = nas["directory"]
+        keys = {"excludeUsers", "excludeGroups", "publishGroups"}
+        if (
+            not isinstance(directory, dict)
+            or directory.get("file") != base + "dsm-users.json"
+            or set(directory) - keys - {"file"}
+            or any(
+                not isinstance(directory.get(k, []), list)
+                or not all(isinstance(s, str) and s.strip() for s in directory.get(k, []))
+                for k in keys
+            )
+        ):
+            raise SystemExit("Revisa la ruta i les llistes de nas.directory.")
     smtp, ses = config["mail"].get("smtp", {}), config["mail"].get("ses", {})
     for key, name in [
         (config["databaseFile"], "database"),

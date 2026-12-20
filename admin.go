@@ -79,7 +79,7 @@ func adminInfo(x *request) (any, error) {
 		}
 		mails = append(mails, obj{"id": key, "kind": kind, "provider": provider, "status": status, "created": created, "attempts": attempts, "preview": preview})
 	}
-	return obj{"settings": st, "revision": rev, "limits": x.cfg.NAS.Roots, "canDiscover": x.cfg.NAS.DiscoverShares, "sharedInbox": x.cfg.NAS.SharedInbox && st.Inbox == x.cfg.NAS.Inbox, "capacity": x.cfg.Capacity, "pending": visible, "pendingLinks": contexts, "restricted": len(files) - len(visible), "providers": x.providers(), "mail": mails, "from": x.cfg.Mail.From}, rows.Err()
+	return obj{"settings": st, "directory": x.directoryInfo(), "revision": rev, "limits": x.cfg.NAS.Roots, "canDiscover": x.cfg.NAS.DiscoverShares, "sharedInbox": x.cfg.NAS.SharedInbox && st.Inbox == x.cfg.NAS.Inbox, "capacity": x.cfg.Capacity, "pending": visible, "pendingLinks": contexts, "restricted": len(files) - len(visible), "providers": x.providers(), "mail": mails, "from": x.cfg.Mail.From}, rows.Err()
 }
 func updateAdmin(x *request) (any, error) {
 	var in struct {
@@ -189,6 +189,7 @@ func (a *app) cleanup(ctx context.Context) error {
 		return nil
 	}
 	defer a.updates.end()
+	a.syncDirectory(ctx)
 	s, _, e := a.settings(ctx)
 	if e != nil {
 		return e

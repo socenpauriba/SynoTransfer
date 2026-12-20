@@ -15,7 +15,7 @@
 | Demanar fitxers | Tria la bústia o una carpeta on tant tu com el compte de servei pugueu escriure. SynoTransfer torna a llegir cada fitxer del NAS i en comprova el resum SHA-256 abans de generar el rebut. El remitent pot reintentar només els que han fallat. |
 | Compartir originals del NAS | Pots publicar els canvis automàticament o aprovar-los abans. Per defecte s’hi inclouen els fitxers nous. Pots canviar aquesta opció a cada enllaç. |
 
-Cada membre de l’equip entra amb el seu compte de Synology i un segon factor. L’administrador defineix els permisos, els límits dels enllaços i la imatge de marca. L’equip pot adaptar el disseny i el missatge de cada enviament o sol·licitud.
+Cada membre de l’equip entra amb el seu compte de Synology i un segon factor. L’administrador defineix els permisos, els límits dels enllaços i la imatge de marca. L’equip pot adaptar el disseny i el missatge de cada enviament o sol·licitud. Pots indicar qui hi té accés a `team` o [sincronitzar els comptes personals, els grups i els correus de DSM](docs/dsm-directory.md).
 
 A **Administració → Polítiques** pots permetre enllaços sense caducitat per separat per als enviaments, les sol·licituds i les comparticions. Qui crea un enllaç actiu en pot [canviar la durada](docs/beta.md#caducitat-dels-enllaços) sense canviar-ne l’adreça.
 

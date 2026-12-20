@@ -85,9 +85,9 @@ func run() error {
 			return errors.New("not_ready")
 		}
 		return nil
-	case "serve", "migrate", "reset-factor", "check", "validate-config":
+	case "serve", "migrate", "reset-factor", "check", "check-directory", "validate-config":
 	default:
-		return errors.New("use serve, check, validate-config, migrate, health, prepare-update, version, languages, keygen, hash or reset-factor")
+		return errors.New("use serve, check, check-directory, validate-config, migrate, health, prepare-update, version, languages, keygen, hash or reset-factor")
 	}
 	c, e := readConfig(configPath())
 	if e != nil {
@@ -98,6 +98,18 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if cmd == "check-directory" {
+		db, err := connect(ctx, c)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		result, err := c.checkDirectory(ctx, db)
+		if err == nil {
+			fmt.Println(toJSON(result))
+		}
+		return err
+	}
 	if cmd == "migrate" || cmd == "reset-factor" {
 		key, e := readSecret(c.MasterKeyFile)
 		if e != nil {
@@ -121,7 +133,10 @@ func run() error {
 			}
 			who := os.Args[2]
 			if _, ok := c.Team[who]; !ok {
-				return errors.New("unknown user")
+				var imported bool
+				if c.NAS.Directory == nil || db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM members WHERE name=$1 AND directory_uid IS NOT NULL)", who).Scan(&imported) != nil || !imported {
+					return errors.New("unknown user")
+				}
 			}
 			return transact(ctx, db, func(tx *sql.Tx) error {
 				if _, e := tx.ExecContext(ctx, "UPDATE members SET factor='',last_code=0,valid_until=now() WHERE name=$1", who); e != nil {
@@ -156,6 +171,7 @@ func run() error {
 	if e = a.singleInstance(ctx); e != nil {
 		return e
 	}
+	a.syncDirectory(ctx)
 	return a.serve(ctx, stop)
 }
 func configPath() string {

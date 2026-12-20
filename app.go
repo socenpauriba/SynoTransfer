@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"synotransfer/internal/nas"
@@ -17,6 +18,7 @@ type app struct {
 	updates    updateGate
 	db         *sql.DB
 	cfg        Config
+	directory  atomic.Pointer[directorySnapshot]
 	vault      vault
 	store      nas.Storage
 	spool      *os.Root
@@ -130,8 +132,16 @@ func (a *app) close() {
 	}
 }
 func (a *app) member(name string) (TeamMember, bool) {
-	m, ok := a.cfg.Team[name]
-	return m, ok && !m.Disabled
+	if a.cfg.NAS.Directory == nil {
+		m, ok := a.cfg.Team[name]
+		return m, ok && !m.Disabled
+	}
+	snapshot := a.directory.Load()
+	if snapshot == nil || !now().Before(snapshot.until) {
+		return TeamMember{}, false
+	}
+	m, ok := snapshot.members[name]
+	return m, ok
 }
 func (a *app) serviceGrant(ctx context.Context) (nas.Grant, error) {
 	a.smu.Lock()

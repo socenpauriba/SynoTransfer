@@ -2,7 +2,7 @@
 
 ## Usuaris i permisos
 
-Cada persona de l’equip necessita un compte de Synology amb File Station i una entrada a `team`. L’entrada `publish` permet compartir originals. El rol `admin` dona accés a la configuració, l’activitat i la resolució d’incidències. Tots dos són permisos de SynoTransfer. El connector rebutja els comptes que File Station identifica com a administradors.
+Cada persona necessita un compte personal de Synology amb accés a File Station. L’administrador pot afegir els comptes a `team` o [sincronitzar-los amb DSM](dsm-directory.md). El permís `publish` permet compartir originals. El rol `admin` dona accés a la configuració, l’activitat i la resolució d’incidències. El connector rebutja els administradors del NAS.
 
 En iniciar la sessió, introdueix la contrasenya de Synology i, si DSM el demana, el codi del NAS. El primer cop, escaneja el QR amb una aplicació de codis temporals i confirma el codi de SynoTransfer. El QR conté un secret personal. Evita compartir-lo en captures de pantalla.
 

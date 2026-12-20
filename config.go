@@ -59,15 +59,16 @@ type Config struct {
 	GrantHours     int                   `json:"grantHours"`
 	Team           map[string]TeamMember `json:"team"`
 	NAS            struct {
-		Host           string   `json:"host"`
-		IP             string   `json:"ip"`
-		Port           int      `json:"port"`
-		Service        string   `json:"service"`
-		PasswordFile   string   `json:"passwordFile"`
-		Roots          []string `json:"roots"`
-		Inbox          string   `json:"inbox"`
-		SharedInbox    bool     `json:"sharedInbox,omitempty"`
-		DiscoverShares bool     `json:"discoverShares,omitempty"`
+		Host           string           `json:"host"`
+		IP             string           `json:"ip"`
+		Port           int              `json:"port"`
+		Service        string           `json:"service"`
+		PasswordFile   string           `json:"passwordFile"`
+		Roots          []string         `json:"roots"`
+		Inbox          string           `json:"inbox"`
+		SharedInbox    bool             `json:"sharedInbox,omitempty"`
+		DiscoverShares bool             `json:"discoverShares,omitempty"`
+		Directory      *DirectoryConfig `json:"directory,omitempty"`
 	} `json:"nas"`
 	SandboxDir string                       `json:"sandboxDir"`
 	SandboxACL map[string]map[string]string `json:"sandboxACL"`
@@ -158,6 +159,9 @@ func (c *Config) validate() error {
 	if c.Mode != "synology" && c.Mode != "sandbox" {
 		return errors.New("invalid_backend")
 	}
+	if d := c.NAS.Directory; d != nil && (c.Mode != "synology" || !d.valid(c.NAS.PasswordFile)) {
+		return errors.New("invalid_directory")
+	}
 	if c.Mode == "sandbox" && (!loopback(c.Private) || !loopback(c.Public) || !filepath.IsAbs(c.SandboxDir) || filepath.Clean(c.SandboxDir) == "/" || overlap(c.Staging, c.SandboxDir)) {
 		return errors.New("sandbox_local_only")
 	}
@@ -180,12 +184,12 @@ func (c *Config) validate() error {
 	admin := false
 	seen := map[string]bool{}
 	for name, m := range c.Team {
-		if seen[strings.ToLower(name)] || !userPattern.MatchString(name) || strings.EqualFold(name, c.NAS.Service) || m.Email != "" && !validEmail(m.Email) ||
+		if seen[directoryKey(name)] || !c.validLoginName(name) || strings.EqualFold(name, c.NAS.Service) || m.Email != "" && !validEmail(m.Email) ||
 			(c.Mode == "synology" && m.SandboxHash != "") {
 			return errors.New("invalid_team")
 		}
-		seen[strings.ToLower(name)] = true
-		if m.Admin && !m.Disabled {
+		seen[directoryKey(name)] = true
+		if m.Admin && !m.Disabled && (c.NAS.Directory == nil || !c.excludedName(name)) {
 			admin = true
 		}
 	}
@@ -193,6 +197,12 @@ func (c *Config) validate() error {
 		return errors.New("no_admin")
 	}
 	return nil
+}
+func (c Config) validLoginName(name string) bool {
+	if c.NAS.Directory != nil {
+		return directoryName(name)
+	}
+	return userPattern.MatchString(name)
 }
 func overlap(a, b string) bool {
 	a = filepath.Clean(a) + "/"

@@ -10,7 +10,9 @@ Use a Linux host with Docker Compose v2, Python 3.10 or later and access to Syno
 - Create a separate service account with read and write access only to the folders you want to enable. SynoTransfer reads files back to verify delivery. Keep this account out of `team`.
 - Choose one team member as the SynoTransfer administrator by setting `admin` to `true`. Use non-administrator NAS accounts for everyone. The connector rejects accounts that File Station identifies as DSM administrators.
 
-List each dashboard user under `team` using their exact DSM username. SynoTransfer checks this list before validating the password with File Station. Set `email` for notifications and `publish` for sharing originals. SynoTransfer does not import email addresses or groups automatically. The application roles do not grant any additional NAS permissions. After changing `private/app/config.local.json`, restart just the `app` service once transfers have finished.
+By default, only exact DSM usernames listed in `team` can sign in. On the NAS you can also [sync local DSM accounts, groups and email addresses](dsm-directory.en.md). File Station checks credentials and folder permissions in both modes.
+
+Set `email` for notifications and `publish` for sharing originals. Application roles grant no additional NAS permissions. After changing `private/app/config.local.json`, restart only the `app` service once transfers have finished.
 
 Check inherited permissions. Use File Station paths such as `/Studio/Inbox` in `nas.roots`. The NAS certificate must be valid for `nas.host`. SynoTransfer connects to the private address `nas.ip` and checks the certificate against that hostname.
 

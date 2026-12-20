@@ -140,6 +140,16 @@ function policyEditor(s) {
     })
     .join('')}`
 }
+function directoryStatus(d) {
+  const heading = `<h2>${t('directoryHeading')}</h2>`
+  if (!d) return heading + `<p class="muted">${t('directoryManual')}</p>`
+  if (!d.available) return heading + `<p class="text-danger">${t('directoryUnavailable')}</p>`
+  return `${heading}<dl class="facts">
+    <div><dt>${t('directoryMembers')}</dt><dd>${format(d.accounts)}</dd></div>
+    <div><dt>${t('directoryTime')}</dt><dd>${date(d.updated, true)}</dd></div></dl>
+    ${d.conflicts ? `<p class="text-danger">${t('directoryConflicts', { n: format(d.conflicts) })}</p>` : ''}
+    <p class="muted">${t('directoryHint')}</p>`
+}
 function storageEditor(s, info, metrics) {
   return `<div class="columns"><section class="stack">
  <h2>${t('folders')}</h2>
@@ -165,7 +175,7 @@ function storageEditor(s, info, metrics) {
    ['pendingFiles', metrics.pending],
  ]
    .map(([k, v]) => `<div><dt>${t(k)}</dt><dd>${v}</dd></div>`)
-   .join('')}</dl></aside></div>`
+   .join('')}</dl><section class="section stack">${directoryStatus(info.directory)}</section></aside></div>`
 }
 function mailEditor(s, data) {
   return `<section class="stack"><h2>${t('provider')}</h2>

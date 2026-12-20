@@ -10,7 +10,7 @@ Prepara un domini amb HTTPS. Per defecte, l’arrel obre el tauler i cada enlla�
 
 ## Permisos de File Station
 
-Cada persona que hagi d’entrar al tauler ha de tenir una entrada a `team` amb el nom exacte del compte de DSM. SynoTransfer comprova aquesta llista abans de demanar a File Station que validi la contrasenya. No importa automàticament els grups ni les adreces de correu del NAS.
+Per defecte, SynoTransfer només admet els noms de DSM que figuren a `team`. Si el servei s’executa al NAS, pots [sincronitzar els comptes, els grups i els correus de DSM](dsm-directory.md). En tots dos casos, File Station valida les credencials i els permisos de cada persona.
 
 `email` és la bústia on es reben els avisos. `publish` permet compartir originals als quals la persona té accés. `admin` permet administrar SynoTransfer. Aquests dos permisos no amplien els de les carpetes del NAS. Després de canviar `private/app/config.local.json`, reinicia només el servei `app` quan no hi hagi transferències en curs.
 
