@@ -5,4 +5,8 @@ if [ ! -f private/runtime.env ]; then
   echo "Primer cal crear el perfil amb scripts/configure.py." >&2
   exit 1
 fi
+if [ -z "${ST_IMAGE:-}" ] && [ -f private/image.ref ]; then
+  ST_IMAGE=$(cat private/image.ref)
+  export ST_IMAGE
+fi
 exec docker compose --env-file private/runtime.env -f compose.yaml "$@"

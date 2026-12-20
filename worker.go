@@ -19,21 +19,31 @@ func (a *app) worker(ctx context.Context) {
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	for ctx.Err() == nil {
-		f, e := a.claim(ctx)
-		if e != nil {
+		if !a.processOne(ctx) {
 			select {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
 			case <-a.workerWake:
 			}
-			continue
 		}
-		wake(a.workerWake)
-		run, cancel := context.WithTimeout(ctx, 36*time.Hour)
-		a.process(run, &f)
-		cancel()
 	}
+}
+
+func (a *app) processOne(ctx context.Context) bool {
+	if !a.updates.begin() {
+		return false
+	}
+	defer a.updates.end()
+	f, e := a.claim(ctx)
+	if e != nil {
+		return false
+	}
+	wake(a.workerWake)
+	run, cancel := context.WithTimeout(ctx, 36*time.Hour)
+	defer cancel()
+	a.process(run, &f)
+	return true
 }
 func (a *app) claim(ctx context.Context) (File, error) {
 	// There is one spool owner. Each worker reserves a single file, never an entire batch.

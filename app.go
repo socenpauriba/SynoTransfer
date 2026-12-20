@@ -15,6 +15,7 @@ import (
 )
 
 type app struct {
+	updates    updateGate
 	db         *sql.DB
 	cfg        Config
 	vault      vault

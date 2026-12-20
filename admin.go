@@ -199,6 +199,10 @@ func (a *app) maintain(ctx context.Context) {
 	}
 }
 func (a *app) cleanup(ctx context.Context) error {
+	if !a.updates.begin() {
+		return nil
+	}
+	defer a.updates.end()
 	s, _, e := a.settings(ctx)
 	if e != nil {
 		return e

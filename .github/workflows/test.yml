@@ -78,6 +78,10 @@ jobs:
           docker cp "$id:/synotransfer-source.tar.gz" .local/container-sources.tar.gz
           docker rm "$id"
           cmp synotransfer-source.tar.gz .local/container-sources.tar.gz
+      - name: Prova una actualització, una recuperació i una còpia amb Docker Compose
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: PYTHONPATH=. python3 -B tests/docker_updates.py
 
   publish:
     needs: beta

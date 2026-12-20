@@ -137,6 +137,12 @@ const (
 
 func (a *app) endpoint(pub bool, access role, h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.updates.begin() {
+			w.Header().Set("Retry-After", "3")
+			reply(w, http.StatusServiceUnavailable, obj{"error": "busy"})
+			return
+		}
+		defer a.updates.end()
 		x := &request{Context: r.Context(), app: a, r: r, w: w, public: pub}
 		var e error
 		if access == staff || access == admin {

@@ -128,11 +128,13 @@
 !scripts/distribute.py
 !scripts/readme.cjs
 !scripts/sandbox.py
+!scripts/update.py
 !tests/acceptance.py
 !tests/accessibility.cjs
 !tests/browser-fixture.cjs
 !tests/browser.cjs
 !tests/capacity.cjs
+!tests/docker_updates.py
 !tests/flows.py
 !tests/load.py
 !tests/mixed.cjs
@@ -142,6 +144,9 @@
 !tests/test_install.py
 !tests/test_syno_files.py
 !tests/test_syno_info.py
+!tests/test_updates.py
+!updates.go
+!updates_test.go
 !uploads.go
 !web/admin.js
 !web/brand.js

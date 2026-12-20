@@ -275,6 +275,10 @@ func (a *app) mailWorker(ctx context.Context) {
 	}
 }
 func (a *app) sendOne(ctx context.Context) error {
+	if !a.updates.begin() {
+		return sql.ErrNoRows
+	}
+	defer a.updates.end()
 	var key, box, provider string
 	var created time.Time
 	var tries int

@@ -38,6 +38,8 @@ func run() error {
 		cmd = os.Args[1]
 	}
 	switch cmd {
+	case "prepare-update":
+		return requestUpdate()
 	case "version":
 		fmt.Println(version)
 		return nil
@@ -85,7 +87,7 @@ func run() error {
 		return nil
 	case "serve", "migrate", "reset-factor", "check", "validate-config":
 	default:
-		return errors.New("use serve, check, validate-config, migrate, health, version, languages, keygen, hash or reset-factor")
+		return errors.New("use serve, check, validate-config, migrate, health, prepare-update, version, languages, keygen, hash or reset-factor")
 	}
 	c, e := readConfig(configPath())
 	if e != nil {
@@ -158,6 +160,13 @@ func configPath() string {
 	return f
 }
 func (a *app) serve(ctx context.Context, stop context.CancelFunc) error {
+	if os.Getenv("ST_CONTAINER_UPDATES") == "1" {
+		l, err := a.updateListener(ctx)
+		if err != nil {
+			return err
+		}
+		defer l.Close()
+	}
 	var listeners []net.Listener
 	var servers []*http.Server
 	for i, addr := range []string{a.cfg.Private, a.cfg.Public} {

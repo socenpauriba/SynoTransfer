@@ -32,7 +32,9 @@ services:
         max-file: "3"
   app:
     build: .
-    image: synotransfer:0.1.0-beta.1
+    image: "${ST_IMAGE:-synotransfer:0.1.0-beta.1}"
+    environment:
+      ST_CONTAINER_UPDATES: "1"
     pull_policy: never
     depends_on:
       db:
