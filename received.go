@@ -18,7 +18,7 @@ func receivedDownload(x *request) (any, error) {
 		return nil, notFound
 	}
 	x.link = l
-	release, err := x.slot()
+	release, err := x.slot(x)
 	if err != nil {
 		return nil, err
 	}

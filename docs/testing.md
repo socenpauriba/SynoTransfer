@@ -1,5 +1,9 @@
 # Proves de la beta
 
+## Límits i segon factor
+
+Les [proves de límits](../limits_test.go) comproven que la contrasenya no permet configurar el segon factor sense un codi, que les esperes creixen i que un navegador conegut no queda bloquejat. També comproven el repartiment de l’espai i de les transferències, el tancament de les connexions aturades i les lectures al NAS quan es repeteixen visites.
+
 ## Enllaços sense caducitat
 
 Les [proves de caducitat](../permanent_test.go) comproven les polítiques de cada modalitat, el canvi de termini sense canviar l’adreça, la revocació, la conservació de les còpies i la represa després del segon factor. Simulen el pas del temps a PostgreSQL i els canvis de permisos al NAS de proves. El [connector](../internal/nas/synology_test.go) rep respostes simulades de File Station. Aquestes proves no mesuren quant de temps manté una sessió cada versió de DSM.
@@ -18,7 +22,7 @@ Abans de canviar l’etiqueta `main`, el procés de publicació instal·la la im
 
 ## Execució aïllada
 
-Calen Go 1.26 o posterior, Python 3.10 o posterior, PostgreSQL 16 amb `psql` i un rol local que pugui crear esquemes dins una base de proves. Executa les ordres des de l’arrel del repositori. Mantén les credencials de la base al mecanisme privat d’autenticació de PostgreSQL. Els exemples fan servir una connexió local per sòcol.
+Calen Go 1.26.12 o posterior, Python 3.10 o posterior, PostgreSQL 16 amb `psql` i un rol local que pugui crear esquemes dins una base de proves. Executa les ordres des de l’arrel del repositori. Mantén les credencials de la base al mecanisme privat d’autenticació de PostgreSQL. Els exemples fan servir una connexió local per sòcol.
 
 ```sh
 make all check
@@ -62,7 +66,7 @@ export ST_CONFIG="$PWD/.local/sandbox/config.local.json"
 bin/synotransfer serve
 ```
 
-Obre `http://127.0.0.1:8480`. El compte `admin` té la contrasenya generada al fitxer privat `.local/sandbox/admin.key`. Configura el segon factor en entrar. Els comptes `editor`, `reader` i `publisher` tenen fitxers propis. El lector no pot escriure i el segon administrador té l’accés restringit a `Privada`. El servei no té accés a `SenseServei`. Utilitza una finestra privada diferent per provar la part del destinatari. Per defecte, els enllaços també utilitzen el port 8480. Amb `--separate-panel`, el generador reserva el port 8481 als enllaços.
+Obre `http://127.0.0.1:8480`. El compte `admin` té la contrasenya generada al fitxer privat `.local/sandbox/admin.key`. Abans d’entrar, executa `bin/synotransfer enroll-code admin` amb el mateix `ST_CONFIG` i fes servir el codi per configurar el segon factor. Repeteix-ho per a cada compte que vulguis provar. Els comptes `editor`, `reader` i `publisher` tenen fitxers propis. El lector no pot escriure i el segon administrador té l’accés restringit a `Privada`. El servei no té accés a `SenseServei`. Utilitza una finestra privada diferent per provar la part del destinatari. Per defecte, els enllaços també utilitzen el port 8480. Amb `--separate-panel`, el generador reserva el port 8481 als enllaços.
 
 La prova `python3 -B tests/acceptance.py --only single-domain` obre el tauler i un enllaç en pestanyes de la mateixa sessió. També hi accedeix com a destinatari sense sessió d’equip i comprova les rutes de les galetes.
 

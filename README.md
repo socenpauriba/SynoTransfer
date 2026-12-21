@@ -31,7 +31,7 @@ Version `0.1.0-beta.1` is a beta. Tests with a physical NAS cover concurrent upl
 
 ## Build and test
 
-You need Go 1.26 or later and Python 3.10 or later. The server uses PostgreSQL.
+You need Go 1.26.12 or later and Python 3.10 or later. The server uses PostgreSQL.
 
 ```sh
 make all

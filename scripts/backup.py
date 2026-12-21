@@ -174,6 +174,10 @@ def restore(compose, spool, src):
         # A mail in flight has an unknown outcome and must never be resubmitted.
         ensure(
             ask(
+                # Backups from before migration 009 have no setup codes.
+                "DO $$ BEGIN IF EXISTS(SELECT 1 FROM information_schema.columns "
+                "WHERE table_schema=current_schema() AND table_name='members' AND column_name='enroll_code') "
+                "THEN UPDATE members SET enroll_code=''; END IF; END $$; "
                 "BEGIN; DELETE FROM sessions; DELETE FROM visitors; DELETE FROM challenges; "
                 "DELETE FROM enrollment; UPDATE members SET grant_box='',valid_until=now(); "
                 "UPDATE outbox SET status='uncertain',payload='' WHERE status IN ('queued','sending'); "

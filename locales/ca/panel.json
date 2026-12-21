@@ -185,5 +185,9 @@
   "pausedSync": "No s’ha pogut actualitzar el progrés. Ho tornarem a provar.",
   "reviewPending": "Revisa els lliuraments pendents",
   "submissions": "Aportacions",
-  "waitingForBytes": "Esperant el fitxer"
+  "waitingForBytes": "Esperant el fitxer",
+  "enrollCode": "Codi d’alta",
+  "enrollIntro": "Per activar el doble factor cal un codi d’alta. Demana’l a l’administrador de SynoTransfer.",
+  "event_enroll_code": "Codi d’alta creat",
+  "event_enrolled": "Doble factor activat"
 }

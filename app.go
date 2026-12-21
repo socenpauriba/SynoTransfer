@@ -15,28 +15,32 @@ import (
 )
 
 type app struct {
-	updates    updateGate
-	db         *sql.DB
-	cfg        Config
-	directory  atomic.Pointer[directorySnapshot]
-	vault      vault
-	store      nas.Storage
-	spool      *os.Root
-	localRoot  *os.Root
-	leader     *sql.Conn
-	langs      map[string]map[string]string
-	slots      chan struct{}
-	authSlots  chan struct{}
-	mediaSlots chan struct{}
-	workerWake chan struct{}
-	mailWake   chan struct{}
-	smu        sync.Mutex
-	service    nas.Grant
-	password   string
-	workMu     sync.Mutex
-	folderMu   sync.Mutex
-	active     map[string]struct{}
-	sendMail   func(context.Context, string, Message) (string, error)
+	updates     updateGate
+	db          *sql.DB
+	cfg         Config
+	directory   atomic.Pointer[directorySnapshot]
+	vault       vault
+	store       nas.Storage
+	spool       *os.Root
+	localRoot   *os.Root
+	leader      *sql.Conn
+	langs       map[string]map[string]string
+	slots       *transferSlots
+	bodies      *transferSlots
+	stall       time.Duration
+	verified    verifiedCache
+	proxyNotice sync.Once
+	authSlots   chan struct{}
+	mediaSlots  chan struct{}
+	workerWake  chan struct{}
+	mailWake    chan struct{}
+	smu         sync.Mutex
+	service     nas.Grant
+	password    string
+	workMu      sync.Mutex
+	folderMu    sync.Mutex
+	active      map[string]struct{}
+	sendMail    func(context.Context, string, Message) (string, error)
 }
 
 func initApp(ctx context.Context, c Config) (a *app, err error) {
@@ -51,7 +55,7 @@ func initApp(ctx context.Context, c Config) (a *app, err error) {
 	if e != nil {
 		return nil, e
 	}
-	instance := &app{cfg: c, vault: v, workerWake: make(chan struct{}, 1), mailWake: make(chan struct{}, 1), slots: make(chan struct{}, c.Simultaneous),
+	instance := &app{cfg: c, vault: v, workerWake: make(chan struct{}, 1), mailWake: make(chan struct{}, 1), slots: newSlots(c.Simultaneous), bodies: newSlots(4), stall: 30 * time.Second,
 		authSlots: make(chan struct{}, 3), mediaSlots: make(chan struct{}, 1), active: map[string]struct{}{}}
 	defer func() {
 		if err != nil {
@@ -294,11 +298,4 @@ func wake(ch chan struct{}) {
 func (a *app) linkURL(l Link) string {
 	return fmt.Sprintf("%s/l/%s#%s", a.cfg.PublicURL, l.ID, signed(a.vault.signing, "link:"+l.ID))
 }
-func (a *app) slot() (func(), error) {
-	select {
-	case a.slots <- struct{}{}:
-		return func() { <-a.slots }, nil
-	default:
-		return nil, fail(429, "busy")
-	}
-}
+func (a *app) slot(ctx context.Context) (func(), error) { return a.slots.acquire(ctx) }

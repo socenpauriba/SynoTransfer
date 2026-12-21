@@ -31,7 +31,7 @@ La versió `0.1.0-beta.1` és una beta. Les proves amb un NAS real han cobert pu
 
 ## Compilació i proves
 
-Calen Go 1.26 o posterior i Python 3.10 o posterior. El servidor utilitza PostgreSQL.
+Calen Go 1.26.12 o posterior i Python 3.10 o posterior. El servidor utilitza PostgreSQL.
 
 ```sh
 make all

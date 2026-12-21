@@ -23,6 +23,7 @@ import {
   report,
   confirmBox,
   setLang,
+  copy,
 } from './core.js'
 import { brandEditor } from './brand.js'
 
@@ -205,6 +206,15 @@ function mailEditor(s, data) {
      .join('') || `<p class="empty-text">${t('activityEmpty')}</p>`
  }</div></section>`
 }
+function teamEditor(waiting) {
+  if (!waiting.length) return `<p class="empty-text">${t('teamReady')}</p>`
+  return `<p class="muted">${t('teamHint')}</p><div>${waiting
+    .map(
+      (m, i) =>
+        `<div class="file-line">${icon('user')}<span>${esc(m.name)}${m.until ? `<small>${t('enrollCodeUntil', { date: date(m.until, true) })}</small>` : ''}</span>${button('', 'createEnrollCode', `data-enroll="${i}"`)}</div>`,
+    )
+    .join('')}</div>`
+}
 export async function adminPage(ctx) {
   const { root, head, key, me, render, id, loadMe } = ctx
   if (key === 'account') return account(ctx)
@@ -212,7 +222,7 @@ export async function adminPage(ctx) {
   if (!me.admin) throw problem('denied')
   const [data, metrics] = await Promise.all([api('/api/admin'), api('/api/admin/metrics')])
   const s = data.settings
-  const sections = ['brand', 'policies', 'storage', 'mail', 'pendingFiles']
+  const sections = ['brand', 'policies', 'team', 'storage', 'mail', 'pendingFiles']
   const section = sections.includes(id) ? id : 'brand'
   root.innerHTML = `${head(t('admin'))}
  <nav class="tabs admin-tabs" aria-label="${t('admin')}">${sections.map((k) => `<a class="${section === k ? 'current' : ''}" href="#admin/${k}">${t(k)}${k === 'pendingFiles' ? ` <span>${data.pending.length}</span>` : ''}</a>`).join('')}</nav>
@@ -237,6 +247,19 @@ export async function adminPage(ctx) {
         for (const o of selection.options) form.elements[kind + o.value].onchange = setChoices
         setChoices()
       }
+      break
+    case 'team':
+      form.innerHTML = teamEditor(data.unenrolled)
+      bind(root, 'enroll', async (i) => {
+        const v = await api('/api/admin/enroll', { user: data.unenrolled[i].name })
+        const d = dialog(
+          t('enrollCode'),
+          `<p>${esc(t('enrollCodeOnce', { user: v.user, date: date(v.until, true) }))}</p>
+          <div class="link-field"><input type="text" readonly aria-label="${t('enrollCode')}" value="${esc(v.code)}">${ib('copy', t('copy'), 'data-copy-code')}</div>`,
+        )
+        $('[data-copy-code]', d).onclick = () => copy(v.code)
+        d.addEventListener('close', () => render())
+      })
       break
     case 'storage':
       form.innerHTML = storageEditor(s, data, metrics) + submit()

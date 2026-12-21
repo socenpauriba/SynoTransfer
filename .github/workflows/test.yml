@@ -11,18 +11,20 @@ on:
     types: [published]
   push:
     branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
 
 jobs:
   beta:
-    if: github.event_name != 'release' && !inputs.export_tag
+    if: github.event_name != 'release' && github.event_name != 'schedule' && !inputs.export_tag
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
       db:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_DB: synotransfer_test
           POSTGRES_PASSWORD: local-runner-only
@@ -88,6 +90,21 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: PYTHONPATH=. python3 -B tests/docker_updates.py
 
+  # Separate from publishing, so that a new advisory cannot block an urgent fix.
+  vulnerabilities:
+    if: github.event_name != 'release' && !inputs.export_tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Busca vulnerabilitats conegudes que afectin el codi
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   publish:
     needs: beta
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -99,6 +116,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -150,6 +168,13 @@ jobs:
             python3 -B scripts/check_source.py
           done
           cmp "$RUNNER_TEMP/amd64.tar.gz" "$RUNNER_TEMP/arm64.tar.gz"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - name: Signa el resum de la imatge
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
       - name: Instal·la la imatge del registre en un projecte net
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}

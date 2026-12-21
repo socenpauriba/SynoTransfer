@@ -168,6 +168,49 @@ class ImageTest(unittest.TestCase):
                 with self.assertRaises(update.UpdateError):
                     update.Image.inspect(update.CHANNEL)
 
+    def test_only_a_signed_digest_is_accepted(self):
+        img = image("c")
+        repository = update.CHANNEL.rsplit(":", 1)[0]
+        good, other = (repository + "@sha256:" + c * 64 for c in "de")
+        info = {
+            "Id": img.id,
+            "RepoDigests": ["example.org/copy@sha256:" + "f" * 64, other, good],
+            "Config": {
+                "Labels": {
+                    "org.opencontainers.image.source": update.SOURCE,
+                    "org.opencontainers.image.revision": img.revision,
+                    "io.synotransfer.schema": img.schema,
+                }
+            },
+        }
+        valid = {good}
+        checked = []
+
+        def docker(*args, **kwargs):
+            if args[:3] == ("docker", "image", "inspect"):
+                return json.dumps([info])
+            if args[:2] == ("docker", "run"):
+                self.assertIn("@sha256:", args[args.index("verify") - 1])
+                self.assertIn(
+                    "--certificate-identity=https://github.com/socenpauriba/SynoTransfer"
+                    "/.github/workflows/test.yml@refs/heads/main",
+                    args,
+                )
+                checked.append(args[-1])
+                if args[-1] not in valid:
+                    raise update.UpdateError("cosign")
+            return ""
+
+        with patch.object(update, "command", side_effect=docker):
+            self.assertEqual(update.pull(), img)
+            self.assertEqual(checked, [other, good])
+            valid.clear()
+            with self.assertRaisesRegex(update.UpdateError, "signatura"):
+                update.pull()
+            info["RepoDigests"] = ["example.org/copy@sha256:" + "f" * 64]
+            with self.assertRaisesRegex(update.UpdateError, "resum"):
+                update.pull()
+
     def test_refuse_another_compose_project(self):
         cid = "b" * 64
         labels = {

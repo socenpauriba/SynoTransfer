@@ -21,6 +21,11 @@ FAILED = PRIVATE / "update.failed"
 SOURCE = "https://github.com/socenpauriba/SynoTransfer"
 CHANNEL = "ghcr.io/socenpauriba/synotransfer:main"
 COMPOSE = "scripts/compose"
+# The verifier is a fixed image. Its digest changes only with this script.
+COSIGN = (
+    "ghcr.io/sigstore/cosign/cosign:v3.1.7"
+    "@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d"
+)
 
 
 class UpdateError(Exception):
@@ -92,9 +97,49 @@ class Image:
         return cls(info["Id"], revision, schema)
 
 
+def published_digest(ref):
+    repository = ref.rsplit(":", 1)[0]
+    (info,) = json.loads(command("docker", "image", "inspect", ref))
+    found = [d for d in info.get("RepoDigests") or [] if d.startswith(repository + "@")]
+    # Several registry entries can share one local image. Any verified one
+    # proves its content, but an unexpected list is not worth guessing about.
+    require(
+        found and all(re.fullmatch(".+@sha256:[a-f0-9]{64}", d) for d in found),
+        "El registre no ha indicat el resum de la imatge.",
+    )
+    return found
+
+
+def signed(ref):
+    # Labels can be copied to any image. This checks that the publishing
+    # workflow of the main branch, and nobody else, signed this exact digest.
+    try:
+        command(
+            "docker",
+            "run",
+            "--rm",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            COSIGN,
+            "verify",
+            "--certificate-oidc-issuer=https://token.actions.githubusercontent.com",
+            f"--certificate-identity={SOURCE}/.github/workflows/test.yml@refs/heads/main",
+            ref,
+            timeout=300,
+        )
+    except UpdateError:
+        return False
+    return True
+
+
 def pull():
     command("docker", "pull", CHANNEL, timeout=900)
-    return Image.inspect(CHANNEL)
+    image = Image.inspect(CHANNEL)
+    command("docker", "pull", COSIGN, timeout=900)
+    ref = next((d for d in published_digest(CHANNEL) if signed(d)), None)
+    require(ref, "No s’ha pogut verificar la signatura de la imatge. Es manté la versió actual.")
+    require(Image.inspect(ref) == image, "La imatge ha canviat durant la verificació.")
+    return image
 
 
 def container(service="app", *, stopped=False):

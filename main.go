@@ -85,9 +85,9 @@ func run() error {
 			return errors.New("not_ready")
 		}
 		return nil
-	case "serve", "migrate", "reset-factor", "check", "check-directory", "validate-config":
+	case "serve", "migrate", "enroll-code", "reset-factor", "check", "check-directory", "validate-config":
 	default:
-		return errors.New("use serve, check, check-directory, validate-config, migrate, health, prepare-update, version, languages, keygen, hash or reset-factor")
+		return errors.New("use serve, check, check-directory, validate-config, migrate, health, prepare-update, version, languages, keygen, hash, enroll-code or reset-factor")
 	}
 	c, e := readConfig(configPath())
 	if e != nil {
@@ -110,7 +110,7 @@ func run() error {
 		}
 		return err
 	}
-	if cmd == "migrate" || cmd == "reset-factor" {
+	if cmd == "migrate" || cmd == "reset-factor" || cmd == "enroll-code" {
 		key, e := readSecret(c.MasterKeyFile)
 		if e != nil {
 			return e
@@ -127,31 +127,39 @@ func run() error {
 		if e = migrate(ctx, db, c, v); e != nil {
 			return e
 		}
-		if cmd == "reset-factor" {
-			if len(os.Args) != 3 {
-				return errors.New("reset-factor requires a team username")
-			}
-			who := os.Args[2]
-			if _, ok := c.Team[who]; !ok {
-				var imported bool
-				if c.NAS.Directory == nil || db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM members WHERE name=$1 AND directory_uid IS NOT NULL)", who).Scan(&imported) != nil || !imported {
-					return errors.New("unknown user")
-				}
-			}
-			return transact(ctx, db, func(tx *sql.Tx) error {
-				if _, e := tx.ExecContext(ctx, "UPDATE members SET factor='',last_code=0,valid_until=now() WHERE name=$1", who); e != nil {
-					return e
-				}
-				if _, e := tx.ExecContext(ctx, "DELETE FROM sessions WHERE name=$1", who); e != nil {
-					return e
-				}
-				if _, e := tx.ExecContext(ctx, "UPDATE enrollment SET expires=now() WHERE name=$1", who); e != nil {
-					return e
-				}
-				return event(ctx, tx, who, "reset_factor", "", "", 0, "")
-			})
+		if cmd == "migrate" {
+			return nil
 		}
-		return nil
+		if len(os.Args) != 3 {
+			return errors.New(cmd + " requires a team username")
+		}
+		who := os.Args[2]
+		if _, ok := c.Team[who]; !ok {
+			var imported bool
+			if c.NAS.Directory == nil || db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM members WHERE name=$1 AND directory_uid IS NOT NULL)", who).Scan(&imported) != nil || !imported {
+				return errors.New("unknown user")
+			}
+		}
+		var code string
+		e = transact(ctx, db, func(tx *sql.Tx) (e error) {
+			if cmd == "reset-factor" {
+				if e = resetFactor(ctx, tx, who); e != nil {
+					return e
+				}
+			}
+			if code, _, e = issueEnrollment(ctx, tx, v, who); e != nil {
+				return e
+			}
+			return event(ctx, tx, "", "enroll_code", "", "", 0, who)
+		})
+		if asProblem(e).code == "has_factor" {
+			return errors.New("the account already has a second factor, use reset-factor")
+		}
+		if e == nil {
+			// The operator passes this code to the account holder. It expires in 24 hours.
+			fmt.Println(code)
+		}
+		return e
 	}
 	a, err := initApp(ctx, c)
 	if err != nil {
@@ -221,6 +229,9 @@ func (a *app) serve(ctx context.Context, stop context.CancelFunc) error {
 	run(func() { a.mailWorker(ctx) })
 	for i := 0; i < a.cfg.Workers; i++ {
 		run(func() { a.worker(ctx) })
+	}
+	if len(a.cfg.TrustedProxies) == 0 && strings.HasPrefix(a.cfg.PublicURL, "https:") {
+		log.Print("trusted_proxies_empty all clients behind the HTTPS proxy share the same limits")
 	}
 	log.Printf("SynoTransfer %s panel=%s public=%s", version, a.cfg.panelOrigin(), a.cfg.PublicURL)
 	<-ctx.Done()

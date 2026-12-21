@@ -102,10 +102,14 @@ func TestDirectoryKeepsFileStationAndFactor(t *testing.T) {
 	result, err := signIn(account.Name, "right")
 	must(t, err)
 	entry := result.(obj)
-	if entry["enroll"] != true || countRows(t, a, "SELECT count(*) FROM sessions") != 0 {
+	if entry["enroll"] != true || entry["secret"] != nil || countRows(t, a, "SELECT count(*) FROM sessions") != 0 {
 		t.Fatal("missing second factor")
 	}
-	code, err := totp.GenerateCode(entry["secret"].(string), now())
+	approval, _, err := issueEnrollment(ctx, a.db, a.vault, account.Name)
+	must(t, err)
+	setup, err := enroll(testRequest(a, ctx, "", obj{"code": approval, "challenge": entry["challenge"]}))
+	must(t, err)
+	code, err := totp.GenerateCode(setup.(obj)["secret"].(string), now())
 	must(t, err)
 	_, err = factor(testRequest(a, ctx, "", obj{"code": code, "challenge": entry["challenge"]}))
 	must(t, err)

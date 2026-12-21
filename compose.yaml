@@ -1,7 +1,7 @@
 name: synotransfer
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     restart: unless-stopped
     networks: [database]
     environment:
@@ -73,7 +73,12 @@ services:
 networks:
   database:
     internal: true
-  frontend: {}
+  # A fixed gateway lets trustedProxies name the proxy that runs on this host.
+  frontend:
+    ipam:
+      config:
+        - subnet: "${ST_SUBNET:-172.30.84.0/24}"
+          gateway: "${ST_GATEWAY:-172.30.84.1}"
 volumes:
   pgdata: {}
 secrets:

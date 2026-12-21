@@ -106,7 +106,7 @@ func allowed(p string) bool {
 		return false
 	}
 	switch p {
-	case "docs/cover-en.png", "docs/cover-ca.png", ".dockerignore", ".gitignore", ".gitattributes", ".github/workflows/test.yml", "Dockerfile", "Makefile", "LICENSE", "go.mod", "go.sum", "compose.yaml", "scripts/compose":
+	case "docs/cover-en.png", "docs/cover-ca.png", ".dockerignore", ".gitignore", ".gitattributes", ".github/dependabot.yml", ".github/workflows/test.yml", "Dockerfile", "Makefile", "LICENSE", "go.mod", "go.sum", "compose.yaml", "scripts/compose":
 		return true
 	}
 	if !strings.Contains(p, "/") {

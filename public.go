@@ -12,10 +12,10 @@ import (
 
 func accessLink(x *request) (any, error) {
 	var in struct{ ID, Secret, Password, Email, Code, Challenge, Action string }
-	if x.read(&in) != nil || !idPattern.MatchString(in.ID) || len(in.Secret) != 43 || !equal(in.Secret, signed(x.vault.signing, "link:"+in.ID)) {
+	if x.readSmall(&in) != nil || !idPattern.MatchString(in.ID) || len(in.Secret) != 43 || !equal(in.Secret, signed(x.vault.signing, "link:"+in.ID)) {
 		return nil, gone
 	}
-	if !x.allowed(x, "entry:"+in.ID+":"+x.ip(), 100, 10*time.Minute) {
+	if !x.allowed(x, "entry:"+in.ID+":"+network(x.ip()), 100, 10*time.Minute) {
 		return nil, fail(429, "busy")
 	}
 	l, e := getLink(x, x.db, in.ID, false)
@@ -41,7 +41,8 @@ func accessLink(x *request) (any, error) {
 		if in.Password == "" {
 			return auth(), nil
 		}
-		if !x.allowed(x, "password:"+l.ID+":"+x.ip(), 10, 10*time.Minute) {
+		// The second limit bounds guesses that arrive from many addresses.
+		if !x.allowed(x, "password:"+l.ID+":"+network(x.ip()), 10, 10*time.Minute) || !x.allowed(x, "password-link:"+l.ID, 300, time.Hour) {
 			return nil, fail(429, "busy")
 		}
 		select {
@@ -63,7 +64,7 @@ func accessLink(x *request) (any, error) {
 			return nil, invalid
 		}
 		if in.Action == "code" {
-			if !x.allowed(x, "code:"+l.ID+":"+address, 4, time.Hour) || !x.allowed(x, "code-ip:"+x.ip(), 30, time.Hour) {
+			if !x.allowed(x, "code:"+l.ID+":"+address, 4, time.Hour) || !x.allowed(x, "code-ip:"+network(x.ip()), 30, time.Hour) {
 				return nil, fail(429, "busy")
 			}
 			challenge := ticket()
@@ -186,6 +187,10 @@ func viewLink(x *request) (any, error) {
 			"maxBatch": min(s.MaxBatch, o.MaxBatch), "maxFiles": min(s.MaxFiles, o.MaxFiles), "extensions": o.Extensions, "chunkSize": chunkSize,
 			"closed": l.requestsClosed()}
 	} else {
+		// Listing a shared folder queries the NAS. Downloads have their own limit.
+		if x.public && l.Kind == "share" && !x.allowed(x, "listing:"+x.visitor, 60, 10*time.Minute) {
+			return nil, fail(429, "busy")
+		}
 		entries, e := x.downloadEntries()
 		if e != nil {
 			return nil, e

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -180,6 +181,9 @@ func diskFree(dir string) int64 {
 	}
 	return int64(s.Bavail) * int64(s.Bsize)
 }
+
+var noSpace = problem{507, "space"}
+
 func (a *app) reserve(ctx context.Context, tx *sql.Tx, n int64) error {
 	if _, e := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(6191215)"); e != nil {
 		return e
@@ -189,9 +193,58 @@ func (a *app) reserve(ctx context.Context, tx *sql.Tx, n int64) error {
 		return err
 	}
 	if size+n > a.cfg.Capacity || diskFree(a.cfg.Staging)-a.cfg.MinFree < remaining+n {
-		return fail(507, "space")
+		return noSpace
 	}
 	return nil
+}
+
+// A visitor can always upload one file of any admitted size. Beyond that,
+// unfinished files may only hold part of the staging space, per visitor and
+// per link, so one contribution cannot stop all the others.
+func (x *request) checkShare(tx *sql.Tx, f File) error {
+	var own, link int64
+	if err := tx.QueryRowContext(x, `SELECT COALESCE(sum(size) FILTER(WHERE who=$2),0),COALESCE(sum(size),0)
+ FROM files WHERE link=$1 AND state='uploading' AND reserved AND NOT purged`, f.Link, f.Who).Scan(&own, &link); err != nil {
+		return err
+	}
+	if own > 0 && own+f.Size > x.cfg.Capacity/4 || link > 0 && link+f.Size > x.cfg.Capacity/2 {
+		return fmt.Errorf("share of staging: %w", noSpace)
+	}
+	return nil
+}
+
+// Free public uploads that nobody has continued for an hour. Without pressure
+// they are kept for a day so that people can resume them.
+func (a *app) reclaim(ctx context.Context) bool {
+	rows, err := a.db.QueryContext(ctx, `UPDATE files SET state='cancelled',reason='idle',changed=now()
+ WHERE state='uploading' AND reserved AND position>0 AND NOT purged AND changed<now()-interval '1 hour'
+ AND link IN (SELECT id FROM links WHERE kind='request') RETURNING id,batch`)
+	if err != nil {
+		return false
+	}
+	files := map[string]string{}
+	for rows.Next() {
+		var key, batch string
+		if rows.Scan(&key, &batch) == nil {
+			files[key] = batch
+		}
+	}
+	rows.Close()
+	freed := false
+	for key, batch := range files {
+		freed = a.purge(ctx, key) == nil || freed
+		a.batchNotice(ctx, batch)
+	}
+	return freed
+}
+
+// Try once more only when the volume was full and something could be freed.
+func (x *request) reserving(work func(*sql.Tx) error) error {
+	err := transact(x, x.db, work)
+	if err == error(noSpace) && x.reclaim(x) {
+		err = transact(x, x.db, work)
+	}
+	return err
 }
 
 // Hold the row lock before reserving. Concurrent clients resuming the same
@@ -206,13 +259,22 @@ func (x *request) reserveUpload(tx *sql.Tx, f File) error {
 	if err := x.reserve(x, tx, f.Size); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(x, "UPDATE files SET reserved=true,changed=now() WHERE id=$1", f.ID)
+	if err := x.checkShare(tx, f); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(x, "UPDATE files SET reserved=true,reserved_at=now(),changed=now() WHERE id=$1", f.ID)
 	return err
 }
 
 func createBatch(x *request) (any, error) {
 	var in batchInput
-	if x.read(&in) != nil {
+	release, e := x.bodies.acquire(x)
+	if e != nil {
+		return nil, e
+	}
+	e = x.read(&in)
+	release()
+	if e != nil {
 		return nil, invalid
 	}
 	actor := x.actor()
@@ -222,7 +284,7 @@ func createBatch(x *request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	err := transact(x, x.db, func(tx *sql.Tx) error {
+	err := x.reserving(func(tx *sql.Tx) error {
 		l, e := getLink(x, tx, x.id(), true)
 		if e != nil {
 			return e
@@ -263,8 +325,17 @@ func createBatch(x *request) (any, error) {
 			if closed {
 				return fail(410, "uses")
 			}
-			if !x.consume(x, tx, "batch:"+x.visitor, 40, time.Hour) || !x.consume(x, tx, "batch-link-ip:"+l.ID+":"+x.ip(), 200, time.Hour) {
+			if !x.consume(x, tx, "batch:"+x.visitor, 40, time.Hour) || !x.consume(x, tx, "batch-link-ip:"+l.ID+":"+network(x.ip()), 200, time.Hour) {
 				return fail(429, "busy")
+			}
+			// Bound the unfinished work, not only the rate at which it arrives.
+			var own, open int
+			if e = tx.QueryRowContext(x, `SELECT count(*) FILTER(WHERE who=$2),count(*) FROM files
+ WHERE link=$1 AND state IN ('uploading','verifying','delivering')`, l.ID, actor).Scan(&own, &open); e != nil {
+				return e
+			}
+			if limit := min(s.MaxFiles, l.Opt.MaxFiles); own+len(in.Files) > 2*limit || open+len(in.Files) > 10*limit {
+				return fail(429, "unfinished")
 			}
 			l.Uses++
 			closed = l.requestsClosed()
@@ -364,10 +435,10 @@ func chunkPrefix(x *request) (any, error) {
 // This is idempotent when a connection drops after the server commits.
 func bindUpload(x *request) (any, error) {
 	var in struct{ Proof string }
-	if x.read(&in) != nil || !digestPattern.MatchString(in.Proof) {
+	if x.readSmall(&in) != nil || !digestPattern.MatchString(in.Proof) {
 		return nil, invalid
 	}
-	err := transact(x, x.db, func(tx *sql.Tx) error {
+	err := x.reserving(func(tx *sql.Tx) error {
 		f, e := x.loadUpload(tx, true)
 		if e != nil {
 			return e
@@ -405,7 +476,7 @@ func patchUpload(x *request) (any, error) {
 	if e != nil || offset < 0 {
 		return nil, invalid
 	}
-	release, e := x.slot()
+	release, e := x.slot(x)
 	if e != nil {
 		return nil, e
 	}
@@ -441,7 +512,7 @@ func patchUpload(x *request) (any, error) {
 	if !equal(x.r.Header.Get("Upload-Checksum"), "sha256 "+base64.StdEncoding.EncodeToString(digest[:])) {
 		return nil, fail(460, "checksum")
 	}
-	e = transact(x, x.db, func(tx *sql.Tx) error {
+	e = x.reserving(func(tx *sql.Tx) error {
 		latest, e := x.loadUpload(tx, true)
 		if e != nil {
 			return e
@@ -511,7 +582,7 @@ func syncDir(root *os.Root) error {
 }
 func uploadAction(x *request) (any, error) {
 	var input struct{ Action string }
-	if x.read(&input) != nil {
+	if x.readSmall(&input) != nil {
 		return nil, invalid
 	}
 	var fid, batch string

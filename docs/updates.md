@@ -14,12 +14,26 @@ python3 -B scripts/configure.py installation.json
 scripts/compose config --quiet
 python3 -B scripts/update.py --install
 scripts/compose ps
+scripts/compose run --rm app enroll-code NOM
 scripts/compose run --rm app check
 ```
 
 `--install` baixa la imatge de `main`, comprova el perfil i arrenca PostgreSQL i l’aplicació. Quan l’aplicació respon, desa la referència de la imatge local a `private/image.ref`. Fes servir `scripts/compose` per gestionar aquest projecte. El fitxer `compose.yaml` tot sol no llegeix aquesta referència ni els identificadors d’usuari del perfil.
 
+Substitueix `NOM` pel teu compte d’administració. L’ordre `enroll-code` mostra el codi que cal per configurar el segon factor en el primer accés.
+
 L’última ordre obre una sessió tècnica a File Station i consulta la bústia. Abans de compartir l’accés, comprova la recepció d’un fitxer petit, el rebut i cada domini HTTPS configurat. Desa una [còpia recuperable de les dades i les claus](operations.md). Si ja tens una instal·lació compilada a mà, conserva-la mentre prepares la migració. `--install` rebutja un projecte amb una aplicació existent.
+
+## Verificació de la signatura
+
+El procés de publicació signa cada imatge amb [Cosign](https://docs.sigstore.dev/cosign/verifying/verify/) i la identitat del workflow de `main`. `scripts/update.py` comprova aquesta signatura abans d’executar res de la imatge. Fa servir un contenidor de Cosign fixat pel seu resum i necessita accés a `ghcr.io` i als serveis de Sigstore. Si la verificació falla, es manté la versió en execució.
+
+L’actualització automàtica no canvia els scripts de l’amfitrió. Per activar la verificació en una instal·lació existent, substitueix `scripts/update.py` pel d’aquesta versió. L’script nou rebutja les imatges publicades abans que n’hi hagués cap de signada.
+
+## Canvis en una instal·lació existent
+
+- Les persones que encara no han configurat el segon factor necessiten un [codi d’alta](operations.md#incidències-habituals). Les altres hi entren com fins ara.
+- `compose.yaml` fixa la xarxa del proxy a `172.30.84.0/24` perquè la passarel·la tingui una adreça coneguda. Per aplicar-ho, substitueix el fitxer i executa `scripts/compose down` i `scripts/compose up -d` quan no hi hagi transferències. L’ordre `down` conserva les dades. Afegeix `172.30.84.1` a `trustedProxies` del fitxer `private/app/config.local.json`.
 
 ## Programació a DSM
 
@@ -62,6 +76,6 @@ Revisa periòdicament l’espai que ocupen les còpies i les imatges locals. El 
 
 ## Publicació de les imatges
 
-[GitHub Actions](../.github/workflows/test.yml) executa les proves a les propostes de canvi i a `main`. Només el procés de publicació pot escriure al registre. Cada compilació de la branca principal té una etiqueta `sha-<commit>`. El procés executa les imatges amd64 i arm64 i en comprova el codi font abans de moure `main`. Si hi ha un commit posterior, deixa que el validi la seva pròpia execució.
+[GitHub Actions](../.github/workflows/test.yml) executa les proves a les propostes de canvi i a `main`. Només el procés de publicació pot escriure al registre. Cada compilació de la branca principal té una etiqueta `sha-<commit>`. El procés executa les imatges amd64 i arm64 i en comprova el codi font. Després signa el resum de la imatge i mou `main`. Si hi ha un commit posterior, deixa que el validi la seva pròpia execució.
 
 Una versió publicada com `v0.1.0-beta.1` afegeix l’etiqueta `0.1.0-beta.1` a la mateixa imatge. A la [pàgina de versions](https://github.com/socenpauriba/SynoTransfer/releases) hi ha el codi, els paquets per a `docker load`, el resum de la imatge i els SHA-256 dels fitxers. Per comprovar una versió concreta, contrasta la referència de `image.txt` amb la del registre.

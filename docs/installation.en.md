@@ -84,6 +84,8 @@ The updater skips stopped or busy applications. It validates the profile and rep
 
 Before a schema change, the updater stops the app and verifies a database and staging backup under `backups/`. Allow space and time for a complete copy. Keep separate backups of your keys and NAS files. If a migration may have run and startup fails, disable the task, restrict public access and inspect `private/update.pending` before recovery. Never run old code against a newer database. The [recovery guide](operations.md) and [updater reference](updates.md) are in Catalan.
 
+The updater only installs images signed by the release workflow on `main`. It checks them with a pinned Cosign container and needs access to `ghcr.io` and Sigstore.
+
 This task leaves the host scripts, Compose file and PostgreSQL image unchanged. Review those files separately when upgrading the installation kit. Periodically review space used by backups and retained images.
 
 ## Build locally instead
@@ -107,7 +109,11 @@ With one hostname, forward all paths on port 443 to `http://127.0.0.1:8480`. The
 
 If you set `panelURL`, route that host to `127.0.0.1:8480` and `publicURL` to `127.0.0.1:8481`. Restrict the dashboard host to the intended network. Adapt the [reverse proxy example](../deploy/nginx.example.conf). Preserve `Host` and `Origin` and support `HEAD`, `PATCH`, range requests and 4 MiB chunks. Exclude link paths, cookies and request bodies from logs. Only set `trustedProxies` to addresses of proxies that overwrite `X-Real-IP`.
 
-Check `/healthz` on each host. When signed out, expect 401 at `/team/api/me` on a single domain or `/api/me` on a separate dashboard host. In both modes `/api/admin` on the public host should return 404. Check `/source` and `/license`. Sign in with your personal account and enroll a second factor. Test a request with a small file and compare the receipt with the saved file.
+With Compose and a proxy on the same host, requests arrive from the network gateway, which the template fixes at `172.30.84.1`. If that range is taken, set `ST_SUBNET` and `ST_GATEWAY` and change `trustedProxies` to match. Check the logs after the first visit. An `untrusted_proxy` entry shows the address you need to verify and add.
+
+SynoTransfer limits sign-in attempts before it contacts DSM, but DSM sees them all coming from the SynoTransfer address. Review [DSM Auto Block](https://kb.synology.com/en-global/DSM/help/DSM/AdminCenter/connection_security_autoblock) so that one person’s mistakes do not block the service.
+
+Check `/healthz` on each host. When signed out, expect 401 at `/team/api/me` on a single domain or `/api/me` on a separate dashboard host. In both modes `/api/admin` on the public host should return 404. Check `/source` and `/license`. Run `scripts/compose run --rm app enroll-code NAME` for your administrator account, sign in and enter the code to set up a second factor. Create codes for other people under Administration, in the Team section. Each code expires after 24 hours. Test a request with a small file and compare the receipt with the saved file.
 
 ## Email
 

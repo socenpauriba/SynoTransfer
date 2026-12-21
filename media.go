@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"time"
 )
 
 func putImage(x *request) (any, error) {
@@ -44,8 +45,31 @@ func putImage(x *request) (any, error) {
 		return nil, fail(413, "image_limit")
 	}
 	key := id()
-	_, e = x.db.ExecContext(x, "INSERT INTO media(id,creator,content,kind) VALUES($1,$2,$3,$4)", key, x.user, dest.Bytes(), "image/"+format)
-	return obj{"id": key}, e
+	// mediaSlots admits one upload at a time, so the total cannot be exceeded.
+	r, e := x.db.ExecContext(x, `INSERT INTO media(id,creator,content,kind) SELECT $1,$2,$3,$4
+ WHERE (SELECT COALESCE(sum(octet_length(content)),0) FROM media WHERE creator=$2)+octet_length($3::bytea)<=$5`, key, x.user, dest.Bytes(), "image/"+format, mediaQuota)
+	if e != nil {
+		return nil, e
+	}
+	if n, _ := r.RowsAffected(); n != 1 {
+		return nil, fail(413, "image_quota")
+	}
+	return obj{"id": key}, nil
+}
+
+const mediaQuota = 200 << 20
+
+// Forms upload an image before they are saved. Keep it for a day, then drop it
+// unless the installation or any link, whatever its state, refers to it.
+func (a *app) cleanMedia(ctx context.Context) error {
+	if !a.allowed(ctx, "clean-media", 1, time.Hour) {
+		return nil
+	}
+	_, e := a.db.ExecContext(ctx, `WITH used AS (
+ SELECT options->'brand' AS brand FROM links UNION ALL SELECT config->'brand' FROM settings)
+ DELETE FROM media WHERE created<now()-interval '1 day' AND id NOT IN (
+ SELECT COALESCE(brand->>'logo','') FROM used UNION SELECT COALESCE(brand->>'art','') FROM used)`)
+	return e
 }
 func (a *app) memberImage(ctx context.Context, key, user string) bool {
 	var ok bool

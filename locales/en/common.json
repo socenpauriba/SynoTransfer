@@ -110,5 +110,10 @@
   "retention": "The retention period ended.",
   "origin": "The request origin is invalid.",
   "dayCount_one": "{n} day",
-  "dayCount_other": "{n} days"
+  "dayCount_other": "{n} days",
+  "bad_enrollment": "The setup code is invalid or has expired. Ask your administrator for a new one.",
+  "has_factor": "This account already has a second factor.",
+  "too_many_attempts": "Too many attempts. Wait a few minutes before trying again.",
+  "unfinished": "This link has too many unfinished files. Wait for them to complete or cancel some.",
+  "image_quota": "You have reached the storage limit for images. Reuse one you already have."
 }

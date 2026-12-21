@@ -50,6 +50,15 @@ def profile(binary, port, capacity, *, single=False):
                 env={**os.environ, "ST_SANDBOX_DSN": "search_path=" + schema},
             )
             config = json.loads((path / "config.local.json").read_text())
+            for name in config["team"]:
+                code = subprocess.check_output(
+                    [binary, "enroll-code", name],
+                    env={**os.environ, "ST_CONFIG": str(path / "config.local.json")},
+                    text=True,
+                )
+                file = path / (name + ".enroll.key")
+                file.write_text(code)
+                file.chmod(0o600)
             yield path, config
     finally:
         psql("SET client_min_messages=warning; DROP SCHEMA " + schema + " CASCADE")
