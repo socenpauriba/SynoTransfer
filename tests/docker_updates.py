@@ -1,8 +1,12 @@
 """Exercise Compose on a fresh GitHub-hosted runner with disposable credentials."""
 
+from http.client import HTTPConnection
+import ipaddress
 import json
 import os
 from pathlib import Path
+import secrets
+import struct
 import subprocess
 import sys
 from unittest.mock import patch
@@ -39,16 +43,59 @@ def switch(image, **kwargs):
         update.update(**kwargs)
 
 
+def established_peers(table, port):
+    # Linux lists each 32-bit word in host byte order, including IPv4-mapped IPv6.
+    for row in table.splitlines():
+        fields = row.split()
+        if len(fields) < 4 or fields[3] != "01" or not fields[1].endswith(f":{port:04X}"):
+            continue
+        raw = fields[2].split(":")[0]
+        addr = ipaddress.ip_address(
+            b"".join(struct.pack("=I", int(raw[i : i + 8], 16)) for i in range(0, len(raw), 8))
+        )
+        yield str(getattr(addr, "ipv4_mapped", None) or addr)
+
+
+def check_proxy(config):
+    app = update.container()
+    gateway = "172.30.84.1"
+    require(config["trustedProxies"] == [gateway])
+    network = app["NetworkSettings"]["Networks"][os.environ["COMPOSE_PROJECT_NAME"] + "_frontend"]
+    require(network["Gateway"] == gateway and network["IPPrefixLen"] == 24)
+    # Keep a real HTTP connection open through the host's published port. Read
+    # only the app network namespace using the already pulled Alpine image.
+    client = HTTPConnection("127.0.0.1", 8480, timeout=10)
+    try:
+        client.request("GET", "/healthz", headers={"Host": "send.example.org", "X-Real-IP": "192.0.2.5"})
+        response = client.getresponse()
+        require(response.status == 200 and json.loads(response.read())["ok"])
+        table = update.command(
+            "docker", "run", "--rm", "--network=container:" + app["Id"],
+            "--user=65532:65532", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+            "--entrypoint=/bin/cat", update.container("db")["Image"],
+            "/proc/net/tcp", "/proc/net/tcp6",
+        )
+        peers = list(established_peers(table, 8480))
+        if peers != [gateway]:
+            raise RuntimeError(f"Expected a connection from {gateway}, got {peers}")
+        print(f"Host proxy connection received from {gateway} on port 8480.", flush=True)
+    finally:
+        client.close()
+
+
 def main():
     require(
         os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
     )
     require(not Path("private").exists() and not Path("backups").exists())
-    require(
-        not update.command(
-            "docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=synotransfer"
+    project = "st-check-" + secrets.token_hex(6)
+    for name in ("synotransfer", project):
+        require(
+            not update.command(
+                "docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=" + name
+            )
         )
-    )
+    os.environ["COMPOSE_PROJECT_NAME"] = project
     config = json.loads(Path("deploy/installation.example.json").read_text())
     configure.create(
         config,
@@ -65,9 +112,13 @@ def main():
         update.update(install=True)
         current = update.container()
         actual = update.Image.inspect(current["Image"])
+        expected = os.environ["IMAGE"] + "@" + os.environ["DIGEST"]
+        require(expected in update.published_digest(update.CHANNEL))
+        require(update.Image.inspect(expected) == actual and update.signed(expected))
         require(actual.revision == os.environ["GITHUB_SHA"])
         require(actual.schema == os.environ["SCHEMA"])
         require(update.PIN.read_text().strip() == actual.tag)
+        check_proxy(config)
         update.update()
         require(update.container()["Id"] == current["Id"])
         print("Registry candidate installed, healthy and unchanged on second check.")
@@ -78,6 +129,7 @@ def main():
     broken = build("st-local:broken", "c", "1", broken=True)
     migration = build("st-local:migration", "d", "2")
     switch(first, install=True)
+    check_proxy(config)
     db = update.container("db")["Id"]
     app = update.container()["Id"]
     switch(first)

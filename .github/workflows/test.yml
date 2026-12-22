@@ -177,6 +177,7 @@ jobs:
         run: cosign sign --yes "$IMAGE@$DIGEST"
       - name: Instal·la la imatge del registre en un projecte net
         env:
+          DIGEST: ${{ steps.build.outputs.digest }}
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: PYTHONPATH=. python3 -B tests/docker_updates.py --candidate
       - name: Publica el canvi validat si encara és al capdavant de main

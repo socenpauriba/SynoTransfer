@@ -28,12 +28,21 @@ L’última ordre obre una sessió tècnica a File Station i consulta la bústia
 
 El procés de publicació signa cada imatge amb [Cosign](https://docs.sigstore.dev/cosign/verifying/verify/) i la identitat del workflow de `main`. `scripts/update.py` comprova aquesta signatura abans d’executar res de la imatge. Fa servir un contenidor de Cosign fixat pel seu resum i necessita accés a `ghcr.io` i als serveis de Sigstore. Si la verificació falla, es manté la versió en execució.
 
-L’actualització automàtica no canvia els scripts de l’amfitrió. Per activar la verificació en una instal·lació existent, substitueix `scripts/update.py` pel d’aquesta versió. L’script nou rebutja les imatges publicades abans que n’hi hagués cap de signada.
+L’actualització automàtica no canvia els scripts de l’amfitrió. L’actualitzador nou rebutja les imatges anteriors a la primera publicació signada.
 
 ## Canvis en una instal·lació existent
 
-- Les persones que encara no han configurat el segon factor necessiten un [codi d’alta](operations.md#incidències-habituals). Les altres hi entren com fins ara.
-- `compose.yaml` fixa la xarxa del proxy a `172.30.84.0/24` perquè la passarel·la tingui una adreça coneguda. Per aplicar-ho, substitueix el fitxer i executa `scripts/compose down` i `scripts/compose up -d` quan no hi hagi transferències. L’ordre `down` conserva les dades. Afegeix `172.30.84.1` a `trustedProxies` del fitxer `private/app/config.local.json`.
+**Atura les actualitzacions automàtiques abans de fusionar el canvi a `main`.** L’actualitzador anterior podria instal·lar la imatge sense verificar la signatura. Si la mateixa tasca exporta el [directori de DSM](dsm-directory.md), mantén aquesta part en funcionament. Quan la llista té més de 45 minuts es bloqueja l’accés al tauler i als enllaços dels comptes afectats.
+
+1. Comprova que no hi hagi transferències en curs. Reserva una finestra de manteniment i impedeix noves entrades durant el canvi.
+2. Amb l’aplicació aturada i PostgreSQL actiu, [fes i verifica una còpia](operations.md#còpia-coherent). Conserva una còpia separada i protegida de `private/`, dels scripts i de la configuració anterior. Mantén l’aplicació aturada fins al pas 6.
+3. Quan s’hagi publicat i verificat la imatge signada, actualitza `compose.yaml` i `scripts/` des del mateix commit. Conserva els ajustos locals, els permisos, el nom del projecte i la referència de la imatge. Si la tasca valida els fitxers contra un paquet anterior, adapta també el paquet i els resums que comprova abans de reactivar-la.
+4. Comprova que `172.30.84.0/24` no coincideixi amb cap xarxa ni ruta en ús. Si cal, defineix `ST_SUBNET` i `ST_GATEWAY` a `private/runtime.env`. La passarel·la ha de pertànyer a la subxarxa escollida.
+5. Si el proxy de l’amfitrió sobreescriu `X-Real-IP`, afegeix la seva passarel·la a `trustedProxies` de `private/app/config.local.json`. El valor predeterminat és `172.30.84.1`. Revisa `scripts/compose config --quiet` i `python3 -B scripts/update.py --check`. Si falla la signatura, atura el canvi.
+6. Executa `scripts/compose down` **sense `-v`** i `scripts/compose up -d`. Espera que els serveis estiguin sans i executa `python3 -B scripts/update.py`. El canvi a la migració 009 comporta una altra còpia verificada. Confirma la versió i l’estat dels serveis. Si hi ha errors, segueix la [guia de recuperació](#si-el-canvi-falla).
+7. Crea un [codi d’alta](operations.md#incidències-habituals) per a cada persona que encara no hagi configurat el segon factor. La resta hi entra com fins ara.
+8. Prova l’accés, puja un fitxer petit i compara’l amb la baixada. Si hi ha un avís `untrusted_proxy`, verifica l’origen real i la substitució de la capçalera abans de corregir `trustedProxies`.
+9. Revisa el bloqueig automàtic de DSM i l’hora de l’última sincronització de l’equip. Reactiva la tasca amb l’actualitzador verificat i comprova la primera execució.
 
 ## Programació a DSM
 
@@ -76,6 +85,6 @@ Revisa periòdicament l’espai que ocupen les còpies i les imatges locals. El 
 
 ## Publicació de les imatges
 
-[GitHub Actions](../.github/workflows/test.yml) executa les proves a les propostes de canvi i a `main`. Només el procés de publicació pot escriure al registre. Cada compilació de la branca principal té una etiqueta `sha-<commit>`. El procés executa les imatges amd64 i arm64 i en comprova el codi font. Després signa el resum de la imatge i mou `main`. Si hi ha un commit posterior, deixa que el validi la seva pròpia execució.
+[GitHub Actions](../.github/workflows/test.yml) executa les proves a les propostes de canvi i a `main`. Cada compilació de la branca principal té una etiqueta `sha-<commit>`. El procés executa les imatges amd64 i arm64 i en comprova el codi font. Després signa el resum, instal·la la candidata en un projecte nou i comprova que correspon al resum signat. Només mou l’etiqueta `main` si la instal·lació funciona i el commit encara és l’últim de la branca.
 
 Una versió publicada com `v0.1.0-beta.1` afegeix l’etiqueta `0.1.0-beta.1` a la mateixa imatge. A la [pàgina de versions](https://github.com/socenpauriba/SynoTransfer/releases) hi ha el codi, els paquets per a `docker load`, el resum de la imatge i els SHA-256 dels fitxers. Per comprovar una versió concreta, contrasta la referència de `image.txt` amb la del registre.

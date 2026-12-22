@@ -1,11 +1,17 @@
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from scripts import update
+
+if __package__:
+    from .docker_updates import established_peers
+else:
+    from docker_updates import established_peers
 
 
 def image(ch, schema="a"):
@@ -150,6 +156,23 @@ class UpdateTest(unittest.TestCase):
         self.assertFalse(update.PENDING.exists())
 
 
+class NetworkTest(unittest.TestCase):
+    def test_established_proxy_connections(self):
+        def word(address):
+            return int.from_bytes(bytes(address), sys.byteorder).to_bytes(4, "big").hex()
+
+        peer = word([172, 30, 84, 1])
+        mapped = "0" * 16 + word([0, 0, 255, 255]) + peer
+        other = word([172, 30, 84, 4])
+        table = f"""sl local_address rem_address st
+  1: 00000000:2120 {peer}:AF10 01
+  2: 00000000000000000000000000000000:2120 {mapped}:AF20 01
+  3: 00000000:2120 {other}:AF30 06
+  4: 00000000:2121 {other}:AF40 01"""
+        self.assertEqual(list(established_peers(table, 8480)), ["172.30.84.1", "172.30.84.1"])
+        self.assertEqual(list(established_peers(table, 8481)), ["172.30.84.4"])
+
+
 class ImageTest(unittest.TestCase):
     def test_provenance_fields(self):
         img = image("c")
@@ -196,6 +219,7 @@ class ImageTest(unittest.TestCase):
                     "/.github/workflows/test.yml@refs/heads/main",
                     args,
                 )
+                self.assertIn("--certificate-oidc-issuer=https://token.actions.githubusercontent.com", args)
                 checked.append(args[-1])
                 if args[-1] not in valid:
                     raise update.UpdateError("cosign")
@@ -204,6 +228,9 @@ class ImageTest(unittest.TestCase):
         with patch.object(update, "command", side_effect=docker):
             self.assertEqual(update.pull(), img)
             self.assertEqual(checked, [other, good])
+            with patch.object(update.Image, "inspect", side_effect=[img, image("e")]):
+                with self.assertRaisesRegex(update.UpdateError, "canviat"):
+                    update.pull()
             valid.clear()
             with self.assertRaisesRegex(update.UpdateError, "signatura"):
                 update.pull()
