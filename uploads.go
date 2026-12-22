@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -175,25 +174,48 @@ func (b *batchInput) check(l Link, s Settings) (int64, error) {
 	return n, nil
 }
 func diskFree(dir string) int64 {
+	free, _ := availableBytes(dir)
+	return free
+}
+func availableBytes(dir string) (int64, error) {
 	var s syscall.Statfs_t
-	if syscall.Statfs(dir, &s) != nil {
-		return 0
+	if e := syscall.Statfs(dir, &s); e != nil {
+		return 0, e
 	}
-	return int64(s.Bavail) * int64(s.Bsize)
+	return int64(s.Bavail) * int64(s.Bsize), nil
 }
 
 var noSpace = problem{507, "space"}
 
-func (a *app) reserve(ctx context.Context, tx *sql.Tx, n int64) error {
+// Only a measured shortage can justify cancelling someone else's upload.
+// Quotas, filesystem errors and failed writes also return 507 to the client.
+type reservationPressure int64
+
+func (reservationPressure) Error() string { return noSpace.Error() }
+func (reservationPressure) Unwrap() error { return noSpace }
+
+func (a *app) shortfall(ctx context.Context, tx *sql.Tx, n int64) (int64, error) {
 	if _, e := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(6191215)"); e != nil {
-		return e
+		return 0, e
 	}
 	var size, remaining int64
 	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(sum(size),0),COALESCE(sum(size-position),0) FROM files WHERE reserved AND NOT purged").Scan(&size, &remaining); err != nil {
+		return 0, err
+	}
+	free, err := availableBytes(a.cfg.Staging)
+	if err != nil || n > a.cfg.Capacity {
+		return 0, noSpace
+	}
+	return max(size+n-a.cfg.Capacity, remaining+n+a.cfg.MinFree-free), nil
+}
+
+func (a *app) reserve(ctx context.Context, tx *sql.Tx, n int64) error {
+	missing, err := a.shortfall(ctx, tx, n)
+	if err != nil {
 		return err
 	}
-	if size+n > a.cfg.Capacity || diskFree(a.cfg.Staging)-a.cfg.MinFree < remaining+n {
-		return noSpace
+	if missing > 0 {
+		return reservationPressure(n)
 	}
 	return nil
 }
@@ -208,29 +230,52 @@ func (x *request) checkShare(tx *sql.Tx, f File) error {
 		return err
 	}
 	if own > 0 && own+f.Size > x.cfg.Capacity/4 || link > 0 && link+f.Size > x.cfg.Capacity/2 {
-		return fmt.Errorf("share of staging: %w", noSpace)
+		return noSpace
 	}
 	return nil
 }
 
-// Free public uploads that nobody has continued for an hour. Without pressure
-// they are kept for a day so that people can resume them.
-func (a *app) reclaim(ctx context.Context) bool {
-	rows, err := a.db.QueryContext(ctx, `UPDATE files SET state='cancelled',reason='idle',changed=now()
- WHERE state='uploading' AND reserved AND position>0 AND NOT purged AND changed<now()-interval '1 hour'
- AND link IN (SELECT id FROM links WHERE kind='request') RETURNING id,batch`)
+// Recheck under the reservation lock. Take only the oldest idle public
+// uploads needed to fit the request, or none if even all of them would not fit.
+func (a *app) reclaim(ctx context.Context, n int64) bool {
+	files := map[string]string{}
+	err := transact(ctx, a.db, func(tx *sql.Tx) error {
+		missing, e := a.shortfall(ctx, tx, n)
+		if e != nil || missing <= 0 {
+			return e
+		}
+		rows, e := tx.QueryContext(ctx, `WITH idle AS (
+ SELECT id,size,changed FROM files WHERE state='uploading' AND reserved AND position>0 AND position<size
+   AND NOT purged AND NOT attempted AND changed<now()-interval '1 hour'
+   AND link IN (SELECT id FROM links WHERE kind='request') FOR UPDATE SKIP LOCKED
+ ), ranked AS (
+ SELECT id,sum(size) OVER (ORDER BY changed,id)-size AS earlier,sum(size) OVER () AS total FROM idle
+ )
+ UPDATE files SET state='cancelled',reason='idle',changed=now()
+ WHERE id IN (SELECT id FROM ranked WHERE earlier<$1 AND total>=$1) RETURNING id,batch`, missing)
+		if e != nil {
+			return e
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var key, batch string
+			if e = rows.Scan(&key, &batch); e != nil {
+				return e
+			}
+			files[key] = batch
+		}
+		if e = rows.Err(); e != nil {
+			return e
+		}
+		if len(files) == 0 {
+			return noSpace
+		}
+		return nil
+	})
 	if err != nil {
 		return false
 	}
-	files := map[string]string{}
-	for rows.Next() {
-		var key, batch string
-		if rows.Scan(&key, &batch) == nil {
-			files[key] = batch
-		}
-	}
-	rows.Close()
-	freed := false
+	freed := len(files) == 0
 	for key, batch := range files {
 		freed = a.purge(ctx, key) == nil || freed
 		a.batchNotice(ctx, batch)
@@ -241,7 +286,7 @@ func (a *app) reclaim(ctx context.Context) bool {
 // Try once more only when the volume was full and something could be freed.
 func (x *request) reserving(work func(*sql.Tx) error) error {
 	err := transact(x, x.db, work)
-	if err == error(noSpace) && x.reclaim(x) {
+	if n, ok := err.(reservationPressure); ok && x.reclaim(x, int64(n)) {
 		err = transact(x, x.db, work)
 	}
 	return err
@@ -272,9 +317,8 @@ func createBatch(x *request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	e = x.read(&in)
-	release()
-	if e != nil {
+	defer release()
+	if x.read(&in) != nil {
 		return nil, invalid
 	}
 	actor := x.actor()

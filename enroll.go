@@ -21,6 +21,40 @@ func enrollmentDigest(v vault, who, code string) string {
 	return signed(v.signing, "enroll:"+who+":"+code)
 }
 
+// The CLI runs outside the server. Check the current directory and its
+// existing binding before issuing a code or resetting an authenticator.
+func (c Config) checkEnrollmentAccount(ctx context.Context, db dbOps, who string) error {
+	inactive := errors.New("unknown, disabled or unsynchronized account")
+	if c.NAS.Directory == nil {
+		if m, ok := c.Team[who]; !ok || m.Disabled {
+			return inactive
+		}
+		return nil
+	}
+	data, e := readDirectory(c.NAS.Directory.File)
+	if e != nil {
+		return e
+	}
+	_, ids, e := c.parseDirectory(data)
+	if e != nil {
+		return e
+	}
+	for _, u := range ids {
+		if u.Name != who {
+			continue
+		}
+		var bound bool
+		if e = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM members WHERE name=$1 AND directory_uid=$2)", who, u.UID).Scan(&bound); e != nil {
+			return e
+		}
+		if bound {
+			return nil
+		}
+		break
+	}
+	return inactive
+}
+
 // The code travels outside SynoTransfer, from an administrator to the account
 // holder. It is useless without that account's NAS password.
 func issueEnrollment(ctx context.Context, db dbOps, v vault, who string) (string, time.Time, error) {
@@ -181,7 +215,7 @@ func (x *request) rememberDevice(user string) {
 
 func resetFactor(ctx context.Context, tx *sql.Tx, who string) error {
 	for _, q := range []string{"UPDATE enrollment SET expires=now() WHERE name=$1",
-		"UPDATE members SET factor='',last_code=0,valid_until=now(),enroll_code='' WHERE name=$1",
+		"UPDATE members SET factor='',last_code=0,valid_until=now(),enroll_code='',enroll_until=NULL WHERE name=$1",
 		"DELETE FROM sessions WHERE name=$1"} {
 		if _, e := tx.ExecContext(ctx, q, who); e != nil {
 			return e

@@ -124,18 +124,27 @@ func factor(x *request) (any, error) {
 		return nil, invalid
 	}
 	key := sha(in.Challenge)
-	if !x.allowed(x, "factor:"+key, 6, 5*time.Minute) || !x.allowed(x, "factor_ip:"+network(x.ip()), 40, 5*time.Minute) {
-		return nil, fail(429, "busy")
-	}
 	var account string
-	if e := x.db.QueryRowContext(x, "SELECT name FROM enrollment WHERE id=$1 AND expires>now()", key).Scan(&account); e != nil {
-		return nil, fail(401, "challenge_expired")
-	}
+	lookup := x.db.QueryRowContext(x, "SELECT name FROM enrollment WHERE id=$1 AND expires>now()", key).Scan(&account)
 	// Count failures for the account. A new challenge does not renew them, and
 	// they are kept when the transaction below rolls back.
 	guard := "factor:" + account
-	if device := x.knownDevice(account); device != "" {
+	bucket := "factor_ip:" + network(x.ip())
+	if device := x.knownDevice(account); lookup == nil && device != "" {
 		guard = "factor-device:" + account + ":" + device
+		bucket = guard
+	}
+	if !x.allowed(x, bucket, 40, 5*time.Minute) {
+		return nil, fail(429, "busy")
+	}
+	if errors.Is(lookup, sql.ErrNoRows) {
+		return nil, fail(401, "challenge_expired")
+	}
+	if lookup != nil {
+		return nil, lookup
+	}
+	if !x.allowed(x, "factor:"+key, 6, 5*time.Minute) {
+		return nil, fail(429, "busy")
 	}
 	tries, ok := x.attempt(x, guard, 5, time.Minute, time.Hour)
 	if !ok {

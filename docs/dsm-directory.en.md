@@ -13,6 +13,8 @@ By default, only accounts in `team` can sign in. The optional local directory le
 
 The count represents accounts eligible to attempt sign-in. File Station checks access at login. The web container never needs the NAS administrator’s credentials.
 
+Once a new account has synced, open **Administration → Team** and issue a setup code for its first authenticator. The code expires after 24 hours. Issuing another code invalidates the previous one. People who already have a second factor can continue signing in as usual.
+
 ## Docker Compose on the NAS
 
 Use a version with `check-directory` and migration 008. Keep a private backup of your current configuration. Copy `private/app/config.local.json` to `private/app/directory-preview.json`, retaining the application owner and mode `0600`.

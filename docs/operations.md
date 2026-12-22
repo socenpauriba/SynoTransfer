@@ -33,9 +33,9 @@ Les confirmacions incertes no caduquen automàticament. El servei torna a compro
 
 ## Límits compartits
 
-Els visitants poden ocupar com a màxim tres quartes parts de les transferències simultànies, i cada adreça o visitant en pot tenir fins a tres. La resta queda reservada a l’equip. Una connexió que deixa de llegir durant 30 segons es tanca i allibera la plaça.
+Amb les vuit transferències simultànies del model, l’equip en té dues de reservades i els visitants en poden ocupar fins a sis. Per a altres valors, es reserva una quarta part de les places, arrodonida a la baixa, amb un mínim d’una si n’hi ha almenys dues. Cada visitant o xarxa pot ocupar fins a tres places. Una connexió que deixa de llegir durant 30 segons es tanca i allibera la plaça.
 
-Un visitant sempre pot pujar un fitxer de qualsevol mida admesa. Quan en té més d’un, les seves pujades sense acabar poden ocupar una quarta part de l’espai temporal, i les de tot l’enllaç la meitat.
+Si hi ha prou espai, el primer fitxer d’un enllaç pot ocupar tota la capacitat admesa. A partir del segon, les pujades sense acabar del mateix visitant poden ocupar una quarta part de l’espai temporal, i les de tot l’enllaç la meitat. Si cal recuperar espai, el servei comença per les pujades que fa més temps que estan inactives. Les conserva si cancel·lar-les totes tampoc permetria fer la reserva.
 
 ## Còpia coherent
 

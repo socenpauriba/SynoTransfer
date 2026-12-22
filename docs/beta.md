@@ -4,7 +4,9 @@
 
 Cada persona necessita un compte personal de Synology amb accés a File Station. L’administrador pot afegir els comptes a `team` o [sincronitzar-los amb DSM](dsm-directory.md). El permís `publish` permet compartir originals. El rol `admin` dona accés a la configuració, l’activitat i la resolució d’incidències. El connector rebutja els administradors del NAS.
 
-En iniciar la sessió, introdueix la contrasenya de Synology i, si DSM el demana, el codi del NAS. El primer cop, escaneja el QR amb una aplicació de codis temporals i confirma el codi de SynoTransfer. El QR conté un secret personal. Evita compartir-lo en captures de pantalla.
+Si encara no has configurat el segon factor de SynoTransfer, demana un codi d’alta a l’administrador. Caduca al cap de 24 hores. Entra amb el teu usuari i la contrasenya de Synology i, si DSM el demana, introdueix el codi del NAS. A continuació, escriu el codi d’alta, escaneja el QR amb l’aplicació d’autenticació i confirma el codi temporal. Evita compartir el QR o els codis en captures de pantalla.
+
+Un cop activat el segon factor, només et caldrà el codi temporal de SynoTransfer després d’identificar-te a Synology.
 
 El tauler tanca les sessions després de 90 minuts d’inactivitat o 12 hores en total. A la pàgina del compte pots tancar una sessió concreta o desconnectar els permisos del NAS.
 

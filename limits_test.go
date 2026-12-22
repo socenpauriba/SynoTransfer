@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"fmt"
 	"image"
@@ -203,6 +204,19 @@ func TestSignInBackoff(t *testing.T) {
 			t.Fatal("wrong allowance for the second factor", known, e)
 		}
 	}
+	// A busy shared network must not consume the known device's second step.
+	for range 40 {
+		a.allowed(t.Context(), "factor_ip:192.0.2.77", 40, 5*time.Minute)
+	}
+	check := from(testRequest(a, t.Context(), "", obj{"challenge": v["challenge"], "code": "00000x"}), "192.0.2.77")
+	if _, e = factor(check); code(e) != "busy" {
+		t.Fatal("unknown browser ignored the shared network limit", e)
+	}
+	check = from(testRequest(a, t.Context(), "", obj{"challenge": v["challenge"], "code": "00000x"}), "192.0.2.77")
+	check.r.AddCookie(device)
+	if _, e = factor(check); code(e) != "bad_code" {
+		t.Fatal("known browser shares another client's second factor limit", e)
+	}
 	setPassword(a, "admin", "correct-password")
 	if _, e = signIn(t, a, "192.0.2.77", "admin", "correct-password", device); code(e) != "busy" {
 		t.Fatal("device cookie valid for another account")
@@ -308,6 +322,54 @@ func TestStagingIsShared(t *testing.T) {
 	must(t, a.cleanup(t.Context()))
 	if !reload(t, a, slow).Purged {
 		t.Fatal("endless upload kept its reservation")
+	}
+}
+
+func TestReclaimOnlyForReservationPressure(t *testing.T) {
+	a := integration(t)
+	link, who := createFixture(t, a)
+	older, e := upload(t, a, link, who, 6<<20)
+	must(t, e)
+	must(t, firstBlockOf(t, a, link, older))
+	other, second := createFixture(t, a)
+	newer, e := upload(t, a, other, second, 6<<20)
+	must(t, e)
+	must(t, firstBlockOf(t, a, other, newer))
+	execSQL(t, a, "UPDATE files SET changed=now()-interval '2 hours' WHERE id=$1", older.ID)
+	execSQL(t, a, "UPDATE files SET changed=now()-interval '61 minutes' WHERE id=$1", newer.ID)
+	x := guestRequest(t, a, link, who, nil)
+	calls := 0
+	e = x.reserving(func(tx *sql.Tx) error {
+		calls++
+		return fail(507, "space") // Same response as an I/O failure in patchUpload.
+	})
+	if code(e) != "space" || calls != 1 || reload(t, a, older).Purged || reload(t, a, newer).Purged {
+		t.Fatal("unrelated write error discarded a resumable upload")
+	}
+	// No usable free space measurement means we cannot decide to reclaim.
+	staging := a.cfg.Staging
+	a.cfg.Staging = staging + "/missing"
+	e = x.reserving(func(tx *sql.Tx) error { return a.reserve(x, tx, 1) })
+	a.cfg.Staging = staging
+	if code(e) != "space" || reload(t, a, older).Purged || reload(t, a, newer).Purged {
+		t.Fatal("a missing volume triggered cleanup")
+	}
+	// Even cancelling both idle files would leave too little room.
+	active, guest := createFixture(t, a)
+	busy, e := upload(t, a, active, guest, 5<<20)
+	must(t, e)
+	must(t, firstBlockOf(t, a, active, busy))
+	e = x.reserving(func(tx *sql.Tx) error { return a.reserve(x, tx, a.cfg.Capacity) })
+	if code(e) != "space" || reload(t, a, older).State != "uploading" || reload(t, a, newer).State != "uploading" {
+		t.Fatal("an impossible reservation discarded idle uploads")
+	}
+	// Only the oldest reservation is needed to fit the new file.
+	third, visitor := createFixture(t, a)
+	f, e := upload(t, a, third, visitor, 16<<20)
+	must(t, e)
+	must(t, firstBlockOf(t, a, third, f))
+	if !reload(t, a, older).Purged || reload(t, a, newer).State != "uploading" {
+		t.Fatal("reclaimed more than the missing space")
 	}
 }
 

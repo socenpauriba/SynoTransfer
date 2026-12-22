@@ -134,14 +134,11 @@ func run() error {
 			return errors.New(cmd + " requires a team username")
 		}
 		who := os.Args[2]
-		if _, ok := c.Team[who]; !ok {
-			var imported bool
-			if c.NAS.Directory == nil || db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM members WHERE name=$1 AND directory_uid IS NOT NULL)", who).Scan(&imported) != nil || !imported {
-				return errors.New("unknown user")
-			}
-		}
 		var code string
 		e = transact(ctx, db, func(tx *sql.Tx) (e error) {
+			if e = c.checkEnrollmentAccount(ctx, tx, who); e != nil {
+				return e
+			}
 			if cmd == "reset-factor" {
 				if e = resetFactor(ctx, tx, who); e != nil {
 					return e
@@ -152,7 +149,7 @@ func run() error {
 			}
 			return event(ctx, tx, "", "enroll_code", "", "", 0, who)
 		})
-		if asProblem(e).code == "has_factor" {
+		if e != nil && asProblem(e).code == "has_factor" {
 			return errors.New("the account already has a second factor, use reset-factor")
 		}
 		if e == nil {

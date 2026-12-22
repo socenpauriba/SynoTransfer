@@ -195,6 +195,47 @@ func TestDirectoryIdentityAndUpdates(t *testing.T) {
 	}
 }
 
+func TestEnrollmentCLIRequiresCurrentAccount(t *testing.T) {
+	a := integration(t)
+	check := func(who string, active bool) {
+		t.Helper()
+		if err := a.cfg.checkEnrollmentAccount(t.Context(), a.db, who); (err == nil) != active {
+			t.Fatalf("unexpected enrollment eligibility for %s: %v", who, err)
+		}
+	}
+	check("admin", true)
+	check("missing", false)
+	a.cfg.Team["editor"] = TeamMember{Disabled: true}
+	check("editor", false)
+	admit := directoryFixture(t, a)
+	member := directoryUser{"person", 1575, "", []string{"users"}}
+	admin := directoryUser{"other", 1576, "", []string{"users"}}
+	admit(member, admin)
+	check(member.Name, true)
+	check(admin.Name, true)
+	check("admin", false)
+	_, _, err := issueEnrollment(t.Context(), a.db, a.vault, member.Name)
+	must(t, err)
+	admit(admin)
+	check(member.Name, false)
+	if countRows(t, a, "SELECT count(*) FROM members WHERE name=$1 AND enroll_code='' AND enroll_until IS NULL", member.Name) != 1 {
+		t.Fatal("account removal retained a pending enrollment")
+	}
+	member.UID = admin.UID
+	secretFile(t, a.cfg.NAS.Directory.File, toJSON(directoryFile{1, now(), []directoryUser{member, admin}}))
+	check(admin.Name, false)
+	member.UID = 1577
+	admit(member, admin)
+	check(member.Name, false)
+	check(admin.Name, true)
+	admin.Groups = []string{"administrators"}
+	admit(admin)
+	check(admin.Name, false)
+	admin.Groups = []string{"users"}
+	secretFile(t, a.cfg.NAS.Directory.File, toJSON(directoryFile{1, now().Add(-time.Hour), []directoryUser{admin}}))
+	check(admin.Name, false)
+}
+
 func TestDirectoryFailsClosed(t *testing.T) {
 	a := integration(t)
 	admit := directoryFixture(t, a)
