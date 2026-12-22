@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -465,12 +466,23 @@ func TestStalledDownload(t *testing.T) {
 	// The read timeout is shorter than the paced download below.
 	addr := listen(t, a, 300*time.Millisecond)
 	_, cookie := newVisitor(t, a, l)
+	// Linux negotiates the TCP receive window during connect. Shrinking it
+	// afterwards can stall even a client that is actively reading.
+	dialer := net.Dialer{Control: func(_, _ string, raw syscall.RawConn) error {
+		var optErr error
+		if err := raw.Control(func(fd uintptr) {
+			optErr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF, 4096)
+		}); err != nil {
+			return err
+		}
+		return optErr
+	}}
 	get := func(path string) (net.Conn, *bufio.Reader) {
-		c, e := net.Dial("tcp", addr)
+		c, e := dialer.DialContext(t.Context(), "tcp", addr)
 		must(t, e)
 		t.Cleanup(func() { c.Close() })
-		c.(*net.TCPConn).SetReadBuffer(4096)
-		fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\nCookie: st_guest=%s\r\n\r\n", path, addr, cookie)
+		_, e = fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\nCookie: st_guest=%s\r\n\r\n", path, addr, cookie)
+		must(t, e)
 		return c, bufio.NewReader(c)
 	}
 	path := "/api/l/" + l.ID + "/download/" + f.ID + "?v=" + f.Digest
@@ -489,15 +501,26 @@ func TestStalledDownload(t *testing.T) {
 	c, r := get(path)
 	res, e := http.ReadResponse(r, nil)
 	must(t, e)
+	if res.StatusCode != http.StatusOK || res.ContentLength != f.Size {
+		t.Fatal("wrong download response", res.StatusCode, res.ContentLength)
+	}
+	digest := sha256.New()
 	total := int64(0)
 	for total < f.Size {
-		n, e := io.CopyN(io.Discard, res.Body, min(f.Size-total, 4<<20))
-		must(t, e)
+		n, e := io.CopyN(digest, res.Body, min(f.Size-total, 4<<20))
+		if e != nil {
+			t.Fatalf("download interrupted after %d of %d bytes: %v", total+n, f.Size, e)
+		}
 		total += n
 		time.Sleep(200 * time.Millisecond)
 	}
+	must(t, res.Body.Close())
+	if fmt.Sprintf("%x", digest.Sum(nil)) != f.Digest {
+		t.Fatal("paced download content changed")
+	}
 	time.Sleep(600 * time.Millisecond)
-	fmt.Fprintf(c, "HEAD %s HTTP/1.1\r\nHost: %s\r\nCookie: st_guest=%s\r\n\r\n", path, addr, cookie)
+	_, e = fmt.Fprintf(c, "HEAD %s HTTP/1.1\r\nHost: %s\r\nCookie: st_guest=%s\r\n\r\n", path, addr, cookie)
+	must(t, e)
 	res, e = http.ReadResponse(r, &http.Request{Method: "HEAD"})
 	must(t, e)
 	if res.StatusCode != 200 {
