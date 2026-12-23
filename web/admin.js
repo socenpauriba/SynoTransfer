@@ -158,7 +158,16 @@ function storageEditor(s, info, metrics) {
  ${field('writeRoots', area('receive', s.receive.join('\n'), 'required'))}
  ${field('inbox', text('inbox', s.inbox, 'required'))}
  ${info.sharedInbox ? `<p class="muted">${t('sharedInboxHint')}</p>` : ''}
- ${info.canDiscover ? check('autoShares', 'autoShares', s.autoShares) : ''}
+ <div class="section stack"><h2>${t('sharedFolderDiscovery')}</h2>
+ ${
+   info.canDiscover
+     ? `${check('autoShares', 'autoShares', s.autoShares)}
+        ${check('autoSources', 'autoSources', s.autoSources)}
+        <div data-source-exclusions ${s.autoSources ? '' : 'hidden'}>
+        ${field('excludedSources', area('excludedSources', (s.excludedSources || []).join('\n')), t('excludedSourcesHint'))}
+        </div>`
+     : `<p class="muted">${t('discoveryDisabled')}</p>`
+ }</div>
  <div class="section stack"><h2>${t('systemLimits')}</h2><p class="muted">${t('progressiveLimit')}</p>
  <div class="two-fields">${field('maxFile', num('maxFile', units(s.maxFile), units(info.capacity), 'any'))}${field('maxBatch', num('maxBatch', units(s.maxBatch), units(2 ** 52), 'any'))}</div>
  ${field('maxFiles', num('maxFiles', s.maxFiles, 50000))}</div>
@@ -240,6 +249,11 @@ export async function adminPage(ctx) {
       break
     case 'storage':
       form.innerHTML = storageEditor(s, data, metrics) + submit()
+      if (data.canDiscover) {
+        form.elements.autoSources.onchange = (e) => {
+          $('[data-source-exclusions]', form).hidden = !e.target.checked
+        }
+      }
       break
     case 'mail':
       form.innerHTML = mailEditor(s, data)
@@ -326,7 +340,9 @@ export async function adminPage(ctx) {
         keepDays: +input.keepDays,
         autoDelete: !!input.autoDelete,
         autoShares: !!input.autoShares,
+        autoSources: !!input.autoSources,
       })
+      if (data.canDiscover) next.excludedSources = paths(input.excludedSources)
     }
     if (section === 'mail') next.provider = input.provider
     busy($('[type=submit]', form), async () => {

@@ -24,10 +24,19 @@ var (
 )
 
 type Grant struct {
-	User  string
-	ID    string
-	Token string
+	User      string
+	ID        string
+	Token     string
+	readRoots []string
 }
+
+// WithReadRoots scopes a copy of the session to extra reads for this operation.
+// The roots never enter the stored grant or the connector's write allowlist.
+func (g Grant) WithReadRoots(roots []string) Grant {
+	g.readRoots = roots
+	return g
+}
+
 type Node struct {
 	Name     string `json:"name"`
 	Path     string `json:"path"`
@@ -86,6 +95,26 @@ func Allowed(p string, roots []string) bool {
 		}
 	}
 	return false
+}
+
+// A configured path such as /Studio/Inbox must never make the rest of
+// /Studio accessible through discovery, even when DSM returns a case alias.
+func EligibleShare(p string, configured []string) bool {
+	if !Valid(p) || strings.Count(p, "/") != 1 || strings.HasPrefix(p, "/@") || strings.HasPrefix(p, "/#") {
+		return false
+	}
+	for _, reserved := range []string{"/docker", "/home", "/homes"} {
+		if strings.EqualFold(p, reserved) {
+			return false
+		}
+	}
+	for _, root := range configured {
+		first, _, _ := strings.Cut(strings.TrimPrefix(root, "/"), "/")
+		if strings.EqualFold(p, "/"+first) {
+			return false
+		}
+	}
+	return true
 }
 func Child(folder, name string) (string, error) {
 	if !Valid(folder) || !Component(name) {

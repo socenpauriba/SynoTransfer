@@ -97,7 +97,167 @@ type sourceEntry struct {
 	name string
 }
 
-func (a *app) walk(ctx context.Context, g nas.Grant, n nas.Node, alias string, out *[]sourceEntry, visits *int) error {
+// A discovered source is readable only where the member and the service
+// agree. Keep the extra roots local to this operation, never in Settings.
+type sourceAccess struct {
+	*app
+	memberGrant      nas.Grant
+	fixed, extra     []string
+	excluded         map[string]bool
+	settingsRevision int
+}
+
+func (a *app) resolveSources(ctx context.Context, s Settings, g nas.Grant, paths []string) (sourceAccess, error) {
+	ac := sourceAccess{app: a, memberGrant: g, fixed: s.Roots}
+	if !s.AutoSources || !a.cfg.NAS.DiscoverShares {
+		return ac, nil
+	}
+	if !slices.ContainsFunc(paths, func(p string) bool { return !nas.Allowed(p, a.cfg.NAS.Roots) }) {
+		return ac, nil
+	}
+	discovery, ok := a.store.(interface {
+		ReadableShares(context.Context, nas.Grant) ([]string, error)
+	})
+	if !ok {
+		return ac, nil
+	}
+	ac.excluded = make(map[string]bool, len(s.ExcludedSources))
+	for _, p := range s.ExcludedSources {
+		ac.excluded[cases.Fold().String(p)] = true
+	}
+	err := a.withService(ctx, func(service nas.Grant) error {
+		roots, err := discovery.ReadableShares(ctx, service)
+		if err != nil {
+			return err
+		}
+		for _, root := range roots {
+			if nas.EligibleShare(root, a.cfg.NAS.Roots) && !ac.excluded[cases.Fold().String(root)] && !slices.Contains(ac.extra, root) {
+				ac.extra = append(ac.extra, root)
+			}
+		}
+		return nil
+	})
+	ac.memberGrant = g.WithReadRoots(ac.extra)
+	return ac, err
+}
+
+func (ac sourceAccess) allowed(p string) bool {
+	if nas.Allowed(p, ac.fixed) {
+		return true
+	}
+	if !nas.Allowed(p, ac.extra) {
+		return false
+	}
+	for p = cases.Fold().String(p); p != "/"; p = path.Dir(p) {
+		if ac.excluded[p] {
+			return false
+		}
+	}
+	return true
+}
+
+// Use File Station's multi-path getinfo where available. A missing or
+// unreadable child must not disclose its name or hide accessible siblings.
+func (a *app) readableNodes(ctx context.Context, g nas.Grant, paths []string) (map[string]nas.Node, error) {
+	if batch, ok := a.store.(interface {
+		ReadableNodes(context.Context, nas.Grant, []string) (map[string]nas.Node, error)
+	}); ok {
+		return batch.ReadableNodes(ctx, g, paths)
+	}
+	nodes := make(map[string]nas.Node, len(paths))
+	for _, p := range paths {
+		n, err := a.store.Stat(ctx, g, p)
+		if errors.Is(err, nas.Denied) || errors.Is(err, nas.Missing) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if n.Read && n.Path == p {
+			nodes[p] = n
+		}
+	}
+	return nodes, nil
+}
+
+func (ac sourceAccess) shared(ctx context.Context, nodes []nas.Node) ([]nas.Node, error) {
+	paths := make([]string, 0, len(nodes))
+	candidates := nodes[:0]
+	for _, n := range nodes {
+		if n.Read && n.Identity != "" && ac.allowed(n.Path) {
+			paths = append(paths, n.Path)
+			candidates = append(candidates, n)
+		}
+	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	var service map[string]nas.Node
+	err := ac.withService(ctx, func(g nas.Grant) error {
+		var err error
+		service, err = ac.readableNodes(ctx, g.WithReadRoots(ac.extra), paths)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	visible := nodes[:0]
+	for _, n := range candidates {
+		other, ok := service[n.Path]
+		if ok && other.Read && other.Path == n.Path && other.Dir == n.Dir && other.Identity == n.Identity {
+			visible = append(visible, n)
+		}
+	}
+	return visible, nil
+}
+
+func (ac sourceAccess) stat(ctx context.Context, p string) (nas.Node, error) {
+	if nas.Allowed(p, ac.fixed) {
+		return ac.store.Stat(ctx, ac.memberGrant, p)
+	}
+	if !ac.allowed(p) {
+		return nas.Node{}, nas.Denied
+	}
+	// A caller can submit a nested path without navigating its parents.
+	var paths []string
+	for q := p; q != "/"; q = path.Dir(q) {
+		paths = append(paths, q)
+	}
+	member, err := ac.readableNodes(ctx, ac.memberGrant, paths)
+	if err != nil {
+		return nas.Node{}, err
+	}
+	nodes := make([]nas.Node, 0, len(paths))
+	for _, q := range paths {
+		n, ok := member[q]
+		if !ok || (q != p && !n.Dir) {
+			return nas.Node{}, nas.Denied
+		}
+		nodes = append(nodes, n)
+	}
+	visible, err := ac.shared(ctx, nodes)
+	if err != nil {
+		return nas.Node{}, err
+	}
+	if len(visible) != len(paths) {
+		return nas.Node{}, nas.Denied
+	}
+	return visible[0], nil
+}
+
+func (ac sourceAccess) list(ctx context.Context, p string, offset, limit int) ([]nas.Node, int, error) {
+	if !ac.allowed(p) {
+		return nil, 0, nas.Denied
+	}
+	nodes, count, err := ac.store.List(ctx, ac.memberGrant, p, offset, limit)
+	if err != nil || nas.Allowed(p, ac.fixed) {
+		return nodes, count, err
+	}
+	nodes, err = ac.shared(ctx, nodes)
+	return nodes, count, err
+}
+
+func (ac sourceAccess) walk(ctx context.Context, n nas.Node, alias string, out *[]sourceEntry, visits *int) error {
 	*visits++
 	if *visits > 50000 || !n.Dir && len(*out) >= 10000 || !nas.Relative(alias) {
 		return fail(413, "count")
@@ -107,7 +267,7 @@ func (a *app) walk(ctx context.Context, g nas.Grant, n nas.Node, alias string, o
 		return nil
 	}
 	for offset := 0; offset < 50000; offset += 300 {
-		page, total, e := a.store.List(ctx, g, n.Path, offset, 300)
+		page, total, e := ac.list(ctx, n.Path, offset, 300)
 		if e != nil {
 			return e
 		}
@@ -118,7 +278,7 @@ func (a *app) walk(ctx context.Context, g nas.Grant, n nas.Node, alias string, o
 			if !child.Read || path.Dir(child.Path) != n.Path {
 				continue
 			}
-			e = a.walk(ctx, g, child, alias+"/"+child.Name, out, visits)
+			e = ac.walk(ctx, child, alias+"/"+child.Name, out, visits)
 			if e != nil && !errors.Is(e, nas.Denied) && !errors.Is(e, nas.Missing) {
 				return e
 			}
@@ -146,15 +306,16 @@ func (a *app) enumerate(ctx context.Context, l Link, prior Manifest, initial boo
 	if e != nil {
 		return g, nil, nil, e
 	}
+	ac, e := a.resolveSources(ctx, settings, g, l.Opt.Sources)
+	if e != nil {
+		return g, nil, nil, e
+	}
 	var files []sourceEntry
 	roots := []Source{}
 	visits := 0
 	names := map[string]bool{}
 	for i, p := range l.Opt.Sources {
-		if !nas.Allowed(p, settings.Roots) {
-			return g, nil, nil, nas.Denied
-		}
-		node, e := a.store.Stat(ctx, g, p)
+		node, e := ac.stat(ctx, p)
 		if e != nil {
 			return g, nil, nil, e
 		}
@@ -176,12 +337,12 @@ func (a *app) enumerate(ctx context.Context, l Link, prior Manifest, initial boo
 			alias = decimal(int64(i)) + "-" + node.Name
 		}
 		names[cases.Fold().String(alias)] = true
-		if e = a.walk(ctx, g, node, alias, &files, &visits); e != nil {
+		if e = ac.walk(ctx, node, alias, &files, &visits); e != nil {
 			return g, nil, nil, e
 		}
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].node.Path < files[j].node.Path })
-	return g, roots, files, nil
+	return ac.memberGrant, roots, files, nil
 }
 func (a *app) initialManifest(ctx context.Context, l Link) (Manifest, error) {
 	release, e := a.slot()
@@ -328,27 +489,43 @@ func approveChanges(x *request) (any, error) {
 	}
 	return obj{"changes": changes}, event(x, x.db, x.user, "approved", l.ID, "", int64(len(input.Stamps)), "")
 }
-func (a *app) checkOriginal(ctx context.Context, l Link, o Original) (nas.Grant, error) {
-	s, _, e := a.settings(ctx)
-	if e != nil || !nas.Allowed(o.Path, s.Roots) {
-		return nas.Grant{}, nas.Denied
+func (a *app) checkOriginal(ctx context.Context, l Link, o Original) (sourceAccess, error) {
+	ac := sourceAccess{app: a}
+	err := ac.recheck(ctx, l, o)
+	return ac, err
+}
+
+// Keep only the discovered roots for the lifetime of one file stream. Every
+// block still needs both accounts' current permissions, including its parents.
+func (ac *sourceAccess) recheck(ctx context.Context, l Link, o Original) error {
+	s, revision, e := ac.settings(ctx)
+	if e != nil {
+		return e
 	}
-	m, ok := a.member(l.Owner)
+	m, ok := ac.member(l.Owner)
 	if !ok || !m.Publish {
-		return nas.Grant{}, nas.Denied
+		return nas.Denied
 	}
-	g, e := a.scopedGrant(ctx, l.Owner, &l)
+	g, e := ac.scopedGrant(ctx, l.Owner, &l)
 	if e != nil {
-		return g, e
+		return e
 	}
-	n, e := a.store.Stat(ctx, g, o.Path)
+	if ac.memberGrant.ID != g.ID || ac.settingsRevision != revision {
+		next, err := ac.resolveSources(ctx, s, g, []string{o.Path})
+		if err != nil {
+			return err
+		}
+		*ac = next
+		ac.settingsRevision = revision
+	}
+	n, e := ac.stat(ctx, o.Path)
 	if e != nil {
-		return g, e
+		return e
 	}
 	if !n.Read || n.Dir || n.Size != o.Size || n.Identity != o.Identity || n.Revision != o.Revision {
-		return g, nas.Changed
+		return nas.Changed
 	}
-	return g, nil
+	return nil
 }
 
 // Validate a download against the stored approval. A direct download URL
@@ -370,23 +547,20 @@ func (x *request) approvedOriginal(key string) (Original, error) {
 	if o.stamp() != x.r.URL.Query().Get("v") {
 		return empty, changed
 	}
-	g, err := x.checkOriginal(x, x.link, o)
+	ac, err := x.checkOriginal(x, x.link, o)
 	if errors.Is(err, nas.Changed) {
 		return empty, changed
 	}
 	if err != nil {
 		return empty, err
 	}
-	settings, _, err := x.settings(x)
-	if err != nil {
-		return empty, err
-	}
+	g := ac.memberGrant
 	var matched bool
 	for i, root := range roots {
 		if !nas.Inside(o.Path, root.Path) {
 			continue
 		}
-		if root.Path != x.link.Opt.Sources[i] || !nas.Allowed(root.Path, settings.Roots) {
+		if root.Path != x.link.Opt.Sources[i] || !ac.allowed(root.Path) {
 			return empty, nas.Denied
 		}
 		if !root.Dir {

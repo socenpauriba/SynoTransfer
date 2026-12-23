@@ -29,6 +29,31 @@ async function checkFooter(tab, dashboard) {
   }
 }
 
+async function configureSourceDiscovery(p) {
+  const discover = p.locator('[name=autoSources]')
+  const exclude = p.locator('[name=excludedSources]')
+  assert.ok(await p.locator('[name=autoShares]').isChecked())
+  assert.ok(!(await discover.isChecked()))
+  assert.ok(await exclude.isHidden())
+  await discover.check()
+  await exclude.fill('/Clients/Intern')
+  await discover.uncheck()
+  assert.ok(await exclude.isHidden())
+  await discover.check()
+  assert.equal(await exclude.inputValue(), '/Clients/Intern')
+  const saved = p.waitForResponse(
+    (r) => r.url().endsWith('/api/admin') && r.request().method() === 'POST',
+  )
+  await p.locator('#settings [type=submit]').click()
+  assert.ok((await saved).ok())
+  await p.getByText('S’han desat els canvis.', { exact: true }).waitFor()
+  await p.reload()
+  await exclude.waitFor()
+  assert.ok(await discover.isChecked())
+  assert.equal(await exclude.inputValue(), '/Clients/Intern')
+  await shot(p, 'deteccio-carpetes')
+}
+
 async function run() {
   const browser = await chromium.launch({
     channel: process.env.ST_BROWSER_CHANNEL || undefined,
@@ -64,6 +89,7 @@ async function run() {
       await p.goto(cfg.panelURL + '/#' + key)
       await p.locator(what).first().waitFor()
       if (key === 'admin') await shot(p, 'marca')
+      if (key === 'admin/storage') await configureSourceDiscovery(p)
       if (key === 'admin/policies') {
         assert.ok(await p.locator('[name=requestPermanent]').isChecked())
         assert.ok(!(await p.locator('[name=sendPermanent]').isChecked()))
@@ -75,6 +101,7 @@ async function run() {
         await shot(p, 'politiques-caducitat')
       }
       if (key === 'nas') {
+        await p.locator('.browser-name').filter({ hasText: 'Clients' }).waitFor()
         await p.locator('.browser-name').first().click()
         await p.locator('.browser-name').filter({ hasText: 'Projecte' }).waitFor()
         await shot(p, 'explorador')
@@ -260,6 +287,21 @@ async function run() {
     await client.locator('.download-line').first().waitFor()
     assert.equal(await client.locator('.expiry').innerText(), 'Sense caducitat')
     console.log('original, default include-new, manual share OK')
+    await p.goto(cfg.panelURL + '/#new/share')
+    await p.locator('[name=title]').fill('Catàleg')
+    await p.locator('[data-choose]').first().click()
+    await p.locator('.browser-line').filter({ hasText: 'Clients' }).locator('[type=checkbox]').check()
+    await p.locator('.selection-bar button').click()
+    await p.locator('#compose button[type=submit]').click()
+    const catalog = await p.locator('.link-field input').inputValue()
+    await client.goto(catalog)
+    await client.locator('.download-line').first().waitFor()
+    assert.deepEqual(await client.locator('.download-line strong').allTextContents(), ['Clients/cataleg.txt'])
+    await p.goto(cfg.panelURL + '/#new/request')
+    await p.locator('[data-dest]').click()
+    await p.locator('.browser-name').first().waitFor()
+    assert.equal(await p.locator('.browser-name').filter({ hasText: 'Clients' }).count(), 0)
+    console.log('read-only NAS source, administrative exclusion and separate destinations OK')
     assert.equal(failures.length, 0)
   } finally {
     console.log('client errors', failures)

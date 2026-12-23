@@ -7,7 +7,7 @@ Use a Linux host with Docker Compose v2, Python 3.10 or later and access to Syno
 ## Accounts and storage
 
 - Give each team member a personal Synology account with File Station access. Grant read access for sharing and permission to create files and subfolders for requests.
-- Create a separate service account with read and write access only to the folders you want to enable. SynoTransfer reads files back to verify delivery. Keep this account out of `team`.
+- Give the service account read access to discover originals. For upload destinations, it also needs to create folders and write files. SynoTransfer reads files back to verify delivery. Keep this account out of `team`.
 - Choose one team member as the SynoTransfer administrator by setting `admin` to `true`. Use non-administrator NAS accounts for everyone. The connector rejects accounts that File Station identifies as DSM administrators.
 
 By default, only exact DSM usernames listed in `team` can sign in. On the NAS you can also [sync local DSM accounts, groups and email addresses](dsm-directory.en.md). File Station checks credentials and folder permissions in both modes.
@@ -21,11 +21,23 @@ Check inherited permissions. Use File Station paths such as `/Studio/Inbox` in `
 By default, the team member and the service account both need write access to the destination. The installation profile supports two optional settings under `nas`.
 
 - Set `"sharedInbox": true` to let team members who can read `nas.inbox` request files there. The service account saves each batch in a new folder. The exception only applies while that exact path is the default inbox. All other destinations, including subfolders, still require write access for both accounts.
-- Set `"discoverShares": true` to ask File Station for other shared folders the service account can write to. Members can select a destination only if they also have write access. Discovery excludes `home`, `homes`, `docker` and shares already covered by any path in `nas.roots`. Administrators can turn discovery off in storage settings. The list of folders allowed for publishing originals stays unchanged.
+- Set `"discoverShares": true` to control discovery for upload destinations and originals separately under **Administration → Storage**. Both the member and the service account need write access to use a new destination.
 
 Everyone with read access to a shared inbox can see other people's deliveries. Keep temporary and pending files in private folders outside the inbox. Test access with a regular account before making the service available.
 
 The default staging area holds 10 GiB and reserves another 2 GiB of free space. Adjust `capacity` and `minFree` in bytes. Use a protected volume because staged files are stored in plaintext. A request needs space for each individual file. A temporary send needs space for the entire batch.
+
+### Sharing originals from new folders
+
+Discovery for originals is off by default, even if you already discover upload destinations. If `nas.discoverShares` is already `true`, these steps require no container restart.
+
+1. In DSM, give the service account and the people sharing originals read access to the new folder. Each person also needs permission to publish in SynoTransfer.
+2. Under **Administration → Storage → Shared folder discovery**, enable sharing originals and save the changes. You can exclude paths such as `/Projects/Private`, one per line. Each exclusion also covers subfolders.
+3. Reopen the folder picker in **Share originals**. SynoTransfer checks File Station when the picker opens. For subsequent folders, grant the permissions in DSM and reopen the picker.
+
+Both discovery options skip `home`, `homes`, `docker` and any share with a path already listed in `nas.roots`. For example, configuring `/Studio/Inbox` keeps the rest of `/Studio` out of discovery. Fixed paths retain their existing rules. Source exclusions do not affect upload destinations.
+
+SynoTransfer reads originals through the member’s account. If either account loses access to a discovered path, existing links stop serving the affected content. Disabling discovery also blocks access to those paths. To withdraw a link permanently, revoke it.
 
 ## Link expiry
 

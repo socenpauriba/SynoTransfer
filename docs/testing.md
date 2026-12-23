@@ -4,6 +4,12 @@
 
 Les [proves de caducitat](../permanent_test.go) comproven les polítiques de cada modalitat, el canvi de termini sense canviar l’adreça, la revocació, la conservació de les còpies i la represa després del segon factor. Simulen el pas del temps a PostgreSQL i els canvis de permisos al NAS de proves. El [connector](../internal/nas/synology_test.go) rep respostes simulades de File Station. Aquestes proves no mesuren quant de temps manté una sessió cada versió de DSM.
 
+## Detecció de carpetes compartides
+
+Al perfil de proves, l’administrador i el compte de servei tenen accés de lectura a `/Clients`. A **Administració → Emmagatzematge**, activa la detecció d’originals, exclou `/Clients/Intern` i desa els canvis. A **Comparteix originals**, tria `/Clients`. El destinatari només ha de veure `Clients/cataleg.txt`. A **Demana fitxers**, la carpeta no ha d’aparèixer entre les destinacions.
+
+Les [proves dels originals](../originals_test.go) comproven les altes de carpetes sense reinici i la retirada de permisos durant una baixada. Les [proves del connector](../internal/nas/synology_test.go) simulen File Station. Per validar una instal·lació real, repeteix el recorregut amb una carpeta de proves i comprova l’enllaç després de retirar l’accés a cadascun dels comptes per separat.
+
 ## Lliuraments privats
 
 Les [proves de recepció](../received_test.go) comproven la bústia de correu local, els lots amb resultats diferents, la represa de la cua i els permisos. Proven les baixades parcials, els ZIP amb subcarpetes i els fitxers desats abans de l’actualització. També retiren la sessió i els permisos durant la lectura per comprovar que s’atura la transmissió.

@@ -61,6 +61,10 @@ async function run() {
     })) {
       await owner.goto(cfg.panelURL + '/#' + key)
       await owner.locator(what).first().waitFor()
+      if (key === 'admin/storage') {
+        await owner.locator('[name=autoSources]').check()
+        await owner.locator('[name=excludedSources]').waitFor()
+      }
       await inspect(owner, key, true)
     }
     await owner.locator('[name=title]').fill('Documentació del projecte')

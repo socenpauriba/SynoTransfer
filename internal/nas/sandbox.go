@@ -40,6 +40,33 @@ func (s *Sandbox) Validate(_ context.Context, g Grant) error {
 	}
 	return nil
 }
+
+func (s *Sandbox) ReadableShares(ctx context.Context, service Grant) ([]string, error) {
+	if err := s.Validate(ctx, service); err != nil {
+		return nil, err
+	}
+	root, err := s.Root.Open(".")
+	if err != nil {
+		return nil, Offline
+	}
+	defer root.Close()
+	names, err := root.Readdirnames(-1)
+	if err != nil {
+		return nil, Offline
+	}
+	sort.Strings(names)
+	var roots []string
+	for _, name := range names {
+		if !EligibleShare("/"+name, nil) {
+			continue
+		}
+		n, err := s.Stat(ctx, service, "/"+name)
+		if err == nil && n.Dir && n.Read {
+			roots = append(roots, n.Path)
+		}
+	}
+	return roots, nil
+}
 func (s *Sandbox) permission(g Grant, p string) (string, error) {
 	if g.ID == "" || !Valid(p) {
 		return "", Denied
