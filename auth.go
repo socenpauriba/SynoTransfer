@@ -1,13 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"image/png"
 	"slices"
 	"strings"
 	"time"
@@ -34,6 +31,7 @@ func (x *request) setSession(value string, life int) {
 type entry struct {
 	Grant  nas.Grant
 	Secret string
+	Code   string
 }
 
 func bootstrap(x *request) (any, error) {
@@ -56,11 +54,17 @@ func bootstrap(x *request) (any, error) {
 }
 func login(x *request) (any, error) {
 	var in struct{ User, Password, OTP string }
-	if x.read(&in) != nil || len(in.Password) > 512 || len(in.OTP) > 16 || in.Password == "" || !x.cfg.validLoginName(in.User) {
+	if x.readSmall(&in) != nil || len(in.Password) > 512 || len(in.OTP) > 16 || in.Password == "" || !x.cfg.validLoginName(in.User) {
 		return nil, invalid
 	}
-	if !x.allowed(x, "login:"+x.ip(), 30, 10*time.Minute) || !x.allowed(x, "account:"+in.User, 10, 10*time.Minute) {
+	source := "login:" + in.User + ":" + network(x.ip())
+	if device := x.knownDevice(in.User); device != "" {
+		source = "login-device:" + in.User + ":" + device
+	} else if !x.allowed(x, "login:"+network(x.ip()), 30, 10*time.Minute) || !x.allowed(x, "account:"+in.User, 60, 10*time.Minute) {
 		return nil, fail(429, "busy")
+	}
+	if _, ok := x.attempt(x, source, 5, 30*time.Second, time.Hour); !ok {
+		return nil, fail(429, "too_many_attempts")
 	}
 	if _, ok := x.member(in.User); !ok {
 		return nil, fail(401, "credentials")
@@ -80,6 +84,7 @@ func login(x *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	x.forgetAttempts(x, source)
 	success := false
 	defer func() {
 		if !success {
@@ -90,27 +95,9 @@ func login(x *request) (any, error) {
 	if err = x.db.QueryRowContext(x, "SELECT factor FROM members WHERE name=$1", in.User).Scan(&existing); err != nil {
 		return nil, err
 	}
-	e := entry{Grant: grant}
 	challenge := ticket()
 	reply := obj{"challenge": challenge, "enroll": existing == ""}
-	if existing == "" {
-		key, err := totp.Generate(totp.GenerateOpts{Issuer: "SynoTransfer", AccountName: in.User, SecretSize: 20})
-		if err != nil {
-			return nil, err
-		}
-		img, err := key.Image(232, 232)
-		if err != nil {
-			return nil, err
-		}
-		var buf bytes.Buffer
-		if err = png.Encode(&buf, img); err != nil {
-			return nil, err
-		}
-		e.Secret = key.Secret()
-		reply["secret"] = e.Secret
-		reply["qr"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
-	}
-	payload := x.vault.seal("entry:"+sha(challenge), []byte(toJSON(e)))
+	payload := x.vault.seal("entry:"+sha(challenge), []byte(toJSON(entry{Grant: grant})))
 	_, err = x.db.ExecContext(x, "INSERT INTO enrollment(id,name,payload,expires) VALUES($1,$2,$3,now()+interval '5 minutes')", sha(challenge), in.User, payload)
 	if err != nil {
 		return nil, err
@@ -133,15 +120,39 @@ func validateCode(secret, code string, t time.Time) (int64, bool) {
 }
 func factor(x *request) (any, error) {
 	var in struct{ Challenge, Code string }
-	if x.read(&in) != nil || len(in.Challenge) != 43 {
+	if x.readSmall(&in) != nil || len(in.Challenge) != 43 {
 		return nil, invalid
 	}
 	key := sha(in.Challenge)
-	if !x.allowed(x, "factor:"+key, 6, 5*time.Minute) || !x.allowed(x, "factor_ip:"+x.ip(), 40, 5*time.Minute) {
+	var account string
+	lookup := x.db.QueryRowContext(x, "SELECT name FROM enrollment WHERE id=$1 AND expires>now()", key).Scan(&account)
+	// Count failures for the account. A new challenge does not renew them, and
+	// they are kept when the transaction below rolls back.
+	guard := "factor:" + account
+	bucket := "factor_ip:" + network(x.ip())
+	if device := x.knownDevice(account); lookup == nil && device != "" {
+		guard = "factor-device:" + account + ":" + device
+		bucket = guard
+	}
+	if !x.allowed(x, bucket, 40, 5*time.Minute) {
 		return nil, fail(429, "busy")
+	}
+	if errors.Is(lookup, sql.ErrNoRows) {
+		return nil, fail(401, "challenge_expired")
+	}
+	if lookup != nil {
+		return nil, lookup
+	}
+	if !x.allowed(x, "factor:"+key, 6, 5*time.Minute) {
+		return nil, fail(429, "busy")
+	}
+	tries, ok := x.attempt(x, guard, 5, time.Minute, time.Hour)
+	if !ok {
+		return nil, fail(429, "too_many_attempts")
 	}
 	session := ticket()
 	var expired nas.Grant
+	enrolled := false
 	err := transact(x, x.db, func(tx *sql.Tx) error {
 		var name, box string
 		err := tx.QueryRowContext(x, "SELECT name,payload FROM enrollment WHERE id=$1 AND expires>now() FOR UPDATE", key).Scan(&name, &box)
@@ -156,12 +167,17 @@ func factor(x *request) (any, error) {
 		if e != nil || json.Unmarshal(raw, &entry) != nil || entry.Grant.User != name {
 			return forbidden
 		}
-		var factorBox, previous string
+		var factorBox, previous, approval string
 		var last int64
-		if e = tx.QueryRowContext(x, "SELECT factor,last_code,grant_box FROM members WHERE name=$1 FOR UPDATE", name).Scan(&factorBox, &last, &previous); e != nil {
+		if e = tx.QueryRowContext(x, `SELECT factor,last_code,grant_box,CASE WHEN enroll_until>now() THEN enroll_code ELSE '' END
+ FROM members WHERE name=$1 FOR UPDATE`, name).Scan(&factorBox, &last, &previous, &approval); e != nil {
 			return e
 		}
 		if factorBox == "" && entry.Secret != "" {
+			if approval == "" || !equal(approval, entry.Code) {
+				return fail(401, "challenge_expired")
+			}
+			enrolled = true
 			factorBox = x.vault.seal("totp:"+name, []byte(entry.Secret))
 		} else if entry.Secret != "" || factorBox == "" {
 			return fail(401, "challenge_expired")
@@ -184,7 +200,7 @@ func factor(x *request) (any, error) {
 			}
 		}
 		grant := x.vault.seal("grant:"+name, []byte(toJSON(entry.Grant)))
-		if _, e = tx.ExecContext(x, `UPDATE members SET factor=$1,last_code=$2,grant_box=$3,valid_until=now()+$4*interval '1 hour',modified=now() WHERE name=$5`, factorBox, step, grant, x.cfg.GrantHours, name); e != nil {
+		if _, e = tx.ExecContext(x, `UPDATE members SET factor=$1,last_code=$2,grant_box=$3,valid_until=now()+$4*interval '1 hour',modified=now(),enroll_code='',enroll_until=NULL WHERE name=$5`, factorBox, step, grant, x.cfg.GrantHours, name); e != nil {
 			return e
 		}
 		if e = resumeDeliveries(x, tx, name); e != nil {
@@ -196,12 +212,25 @@ func factor(x *request) (any, error) {
 		if _, e = tx.ExecContext(x, `INSERT INTO sessions(id,name,expires,client) VALUES($1,$2,now()+interval '12 hours',$3)`, sha(session), name, browser(x.r.UserAgent())); e != nil {
 			return e
 		}
+		if enrolled {
+			if e = event(x, tx, name, "enrolled", "", "", 0, ""); e != nil {
+				return e
+			}
+		}
 		return event(x, tx, name, "login", "", "", 0, "")
 	})
 	if err != nil {
+		if tries == 5 && asProblem(err).code == "bad_code" {
+			x.securityNotice(x, account, "factor_alert")
+		}
 		return nil, err
 	}
+	x.forgetAttempts(x, guard)
+	if enrolled {
+		x.securityNotice(x, account, "enrolled")
+	}
 	x.setSession(session, 43200)
+	x.rememberDevice(account)
 	wake(x.workerWake)
 	if expired.ID != "" {
 		x.store.Logout(x, expired)

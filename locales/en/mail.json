@@ -25,5 +25,9 @@
   "test_subject": "{brand} email test",
   "test_text": "This message checks your email settings.",
   "mail_until": "Available until {date}.",
-  "mail_source": "Source code"
+  "mail_source": "Source code",
+  "enrolled_subject": "Second factor turned on for {brand}",
+  "enrolled_text": "An authenticator app was set up for your account. If this was not you, tell your administrator and change your Synology password.",
+  "factor_alert_subject": "Failed sign-in attempts at {brand}",
+  "factor_alert_text": "Someone entered your password and then failed the verification code several times. If this was not you, tell your administrator and change your Synology password."
 }

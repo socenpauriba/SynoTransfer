@@ -40,7 +40,14 @@ async function sign(p, name) {
   await p.locator('[name=user]').fill(name)
   await p.locator('[name=password]').fill(fs.readFileSync(folder + '/' + name + '.key', 'utf8').trim())
   await p.locator('#login [type=submit]').click()
-  await p.locator('input[name=code]').waitFor()
+  await p.locator('input[name=code], input[name=enrollment]').waitFor()
+  if (await p.locator('input[name=enrollment]').count()) {
+    const code = fs.readFileSync(folder + '/' + name + '.enroll.key', 'utf8').trim()
+    await shot(p, 'alta-' + name)
+    await p.locator('input[name=enrollment]').fill(code)
+    await p.locator('#login [type=submit]').click()
+    await p.locator('input[name=code]').waitFor()
+  }
   const secretFile = folder + '/' + name + '.totp.key'
   if (await p.locator('.enroll code').count())
     fs.writeFileSync(secretFile, await p.locator('.enroll code').textContent(), { mode: 0o600 })

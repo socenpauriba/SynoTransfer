@@ -17,17 +17,25 @@ El servidor admet una instància activa per base de dades i espai temporal. Si p
 | Disc ple | Redueix les noves reserves o allibera espai extern a la cua. Les pujades en espera es reprenen soles si la pestanya continua oberta. |
 | Autorització del NAS caducada | Demana a la persona titular que torni a entrar. En una [sol·licitud sense caducitat](beta.md#caducitat-dels-enllaços), es tornen a comprovar automàticament els lliuraments aturats només per aquest motiu si encara no s’havia intentat escriure el fitxer. Revisa la resta a Lliuraments pendents. |
 | Correu incert | Comprova els registres del proveïdor abans d’enviar un altre missatge. El correu té una cua independent. Un error de correu no repeteix el lliurament d’un fitxer. |
-| Pèrdua del segon factor | Verifica la identitat de la persona fora de l’aplicació. Executa `scripts/compose run --rm app reset-factor NOM`. Es retiren les sessions i es demana una configuració nova al següent accés. |
+| Pèrdua del segon factor | Verifica la identitat de la persona fora de l’aplicació. Executa `scripts/compose run --rm app reset-factor NOM`. Es retiren les sessions i l’ordre mostra un codi d’alta nou. |
+| Compte sense segon factor | Crea un codi a Administració, a l’apartat Equip, o executa `scripts/compose run --rm app enroll-code NOM`. El codi caduca al cap de 24 hores i només serveix una vegada. Fes-lo arribar per una via en què puguis confirmar qui és la persona. |
+| Massa intents | L’espera creix amb cada error fins a una hora i es reinicia quan la dada és correcta. Un navegador que ja ha completat el segon factor té un comptador propi. Si la persona titular no ha fet els intents, canvia la contrasenya de Synology. |
 
 Els límits d’entrada i de codis utilitzen comptadors a PostgreSQL. Comprova el rellotge del NAS i del dispositiu abans de repetir un codi. La validesa local del segon factor és independent de l’autorització de File Station.
 
 ## Conservació
 
-Els temporals d’un enviament s’alliberen després de la retirada o caducitat. Un fitxer rebut s’allibera quan s’ha comprovat la còpia del NAS. Les reserves de recepció que encara no han rebut cap byte s’alliberen després de 30 minuts d’inactivitat. Les pujades incompletes inactives durant set dies es cancel·len. Els originals i els lliuraments ja desats queden fora de la neteja.
+Els temporals d’un enviament s’alliberen després de la retirada o caducitat. Un fitxer rebut s’allibera quan s’ha comprovat la còpia del NAS. Les reserves de recepció que encara no han rebut cap byte s’alliberen després de 10 minuts d’inactivitat. Una pujada pública començada es cancel·la després d’un dia sense activitat. Si falta espai, n’hi ha prou amb una hora. També té un termini màxim de 12 hores més el temps necessari per enviar el fitxer a 128 KiB per segon. Les pujades de l’equip es cancel·len després de set dies sense activitat. Les imatges de marca que cap enllaç ni la configuració fan servir s’esborren al cap d’un dia. Els originals i els lliuraments ja desats queden fora de la neteja.
 
 La conservació de pendents és de 14 dies inicialment. L’eliminació automàtica està desactivada. Si s’activa, el servei només pot retirar un fitxer pendent sense escriptura iniciada ni operació en curs, una vegada superat el termini i transcorregudes 24 hores des de l’avís registrat. L’avís es registra a l’historial i es posa a la cua de correu per als administradors amb adreça configurada. La manca d’adreça o el rebuig del proveïdor no equivalen a una confirmació de lectura. Mantén desactivada l’eliminació fins a validar el circuit d’avisos.
 
 Les confirmacions incertes no caduquen automàticament. El servei torna a comprovar-les amb una espera creixent. El registre d’activitat dura 180 dies. La cua de correu esborra els continguts capturats al cap de 30 dies i els codis al cap de deu minuts. Els rebuts, les metadades dels enllaços i les dades dels formularis es mantenen a PostgreSQL. Revisa la política de dades de la instal·lació abans d’admetre material real.
+
+## Límits compartits
+
+Amb les vuit transferències simultànies del model, l’equip en té dues de reservades i els visitants en poden ocupar fins a sis. Per a altres valors, es reserva una quarta part de les places, arrodonida a la baixa, amb un mínim d’una si n’hi ha almenys dues. Cada visitant o xarxa pot ocupar fins a tres places. Una connexió que deixa de llegir durant 30 segons es tanca i allibera la plaça.
+
+Si hi ha prou espai, el primer fitxer d’un enllaç pot ocupar tota la capacitat admesa. A partir del segon, les pujades sense acabar del mateix visitant poden ocupar una quarta part de l’espai temporal, i les de tot l’enllaç la meitat. Si cal recuperar espai, el servei comença per les pujades que fa més temps que estan inactives. Les conserva si cancel·lar-les totes tampoc permetria fer la reserva.
 
 ## Còpia coherent
 

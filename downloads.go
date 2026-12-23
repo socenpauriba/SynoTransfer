@@ -235,7 +235,7 @@ func download(x *request) (any, error) {
 		}
 		item = downloadEntry{ID: "all", Name: "SynoTransfer.zip", Stamp: zipSig(entries)}
 	}
-	release, e := x.slot()
+	release, e := x.slot(x)
 	if e != nil {
 		return nil, e
 	}

@@ -110,5 +110,10 @@
   "retention": "Ha vençut el termini de conservació.",
   "origin": "L’origen de la petició no és vàlid.",
   "dayCount_one": "{n} dia",
-  "dayCount_other": "{n} dies"
+  "dayCount_other": "{n} dies",
+  "bad_enrollment": "El codi d’alta no és vàlid o ha caducat. Demana’n un de nou a l’administrador.",
+  "has_factor": "Aquest compte ja té el doble factor activat.",
+  "too_many_attempts": "S’han fet massa intents. Espera uns minuts abans de tornar-ho a provar.",
+  "unfinished": "Hi ha massa fitxers sense acabar en aquest enllaç. Espera que es completin o cancel·la’n alguns.",
+  "image_quota": "Has arribat al límit d’espai per a imatges. Reutilitza’n una de les que ja tens."
 }

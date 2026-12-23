@@ -98,5 +98,13 @@
   "ownerGrant": "The request creator’s NAS authorization is no longer valid.",
   "ownerDenied": "Write access to the folder could not be verified.",
   "queuedCheck": "A new check was requested.",
-  "queuedApproval": "Delivery approved. The file will be verified again before saving."
+  "queuedApproval": "Delivery approved. The file will be verified again before saving.",
+  "team": "Team",
+  "teamHint": "These accounts have no second factor yet. Create a setup code for each person and send it through a channel where you can confirm who they are.",
+  "teamReady": "Every active account has a second factor.",
+  "createEnrollCode": "Create a setup code",
+  "enrollCodeUntil": "Current code valid until {date}",
+  "enrollCodeOnce": "The code for {user} expires on {date} and works once. It will not be shown again.",
+  "enrolled": "Second factor setup",
+  "factor_alert": "Security alert"
 }

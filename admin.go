@@ -79,7 +79,11 @@ func adminInfo(x *request) (any, error) {
 		}
 		mails = append(mails, obj{"id": key, "kind": kind, "provider": provider, "status": status, "created": created, "attempts": attempts, "preview": preview})
 	}
-	return obj{"settings": st, "directory": x.directoryInfo(), "revision": rev, "limits": x.cfg.NAS.Roots, "canDiscover": x.cfg.NAS.DiscoverShares, "sharedInbox": x.cfg.NAS.SharedInbox && st.Inbox == x.cfg.NAS.Inbox, "capacity": x.cfg.Capacity, "pending": visible, "pendingLinks": contexts, "restricted": len(files) - len(visible), "providers": x.providers(), "mail": mails, "from": x.cfg.Mail.From}, rows.Err()
+	waiting, e := x.unenrolled(x)
+	if e != nil {
+		return nil, e
+	}
+	return obj{"unenrolled": waiting, "settings": st, "directory": x.directoryInfo(), "revision": rev, "limits": x.cfg.NAS.Roots, "canDiscover": x.cfg.NAS.DiscoverShares, "sharedInbox": x.cfg.NAS.SharedInbox && st.Inbox == x.cfg.NAS.Inbox, "capacity": x.cfg.Capacity, "pending": visible, "pendingLinks": contexts, "restricted": len(files) - len(visible), "providers": x.providers(), "mail": mails, "from": x.cfg.Mail.From}, rows.Err()
 }
 func updateAdmin(x *request) (any, error) {
 	var in struct {
@@ -169,7 +173,7 @@ func metrics(x *request) (any, error) {
  count(*) FILTER(WHERE state IN('verifying','delivering')),count(*) FILTER(WHERE state IN('pending','uncertain')) FROM files WHERE NOT purged`).
 		Scan(&total, &remaining, &files, &queue, &waiting)
 	return obj{"free": diskFree(x.cfg.Staging), "floor": x.cfg.MinFree, "capacity": x.cfg.Capacity, "reserved": total, "remaining": remaining, "files": files,
-		"queue": queue, "pending": waiting, "streams": len(x.slots), "concurrency": cap(x.slots), "workers": x.cfg.Workers}, e
+		"queue": queue, "pending": waiting, "streams": x.slots.count(), "concurrency": x.slots.limit, "workers": x.cfg.Workers}, e
 }
 
 func (a *app) maintain(ctx context.Context) {
@@ -196,7 +200,7 @@ func (a *app) cleanup(ctx context.Context) error {
 	}
 	_, e = a.db.ExecContext(ctx, `UPDATE links SET state='expired' WHERE state IN('active','draft') AND expires<=now();
  UPDATE files SET state=CASE WHEN attempted THEN 'uncertain' ELSE 'verifying' END,retry_at=now() WHERE state='delivering' AND lease_until<now();
- UPDATE files SET reserved=false WHERE state='uploading' AND position=0 AND reserved AND changed<now()-interval '30 minutes'
+ UPDATE files SET reserved=false WHERE state='uploading' AND position=0 AND reserved AND changed<now()-interval '10 minutes'
    AND NOT purged AND link IN (SELECT id FROM links WHERE kind='request');
  UPDATE files SET state='pending',notified=false,changed=now(),pending_since=now(),warned=NULL
    WHERE state='error' AND position=size AND reason='offline' AND NOT attempted AND NOT purged
@@ -204,6 +208,9 @@ func (a *app) cleanup(ctx context.Context) error {
  UPDATE files SET state='expired',changed=now() WHERE state IN ('ready','uploading','error') AND NOT attempted AND NOT purged AND link IN
    (SELECT id FROM links WHERE state IN ('expired','revoked'));
  UPDATE files SET state='cancelled',reason='idle',changed=now() WHERE state='uploading' AND changed<now()-interval '7 days';
+ UPDATE files SET state='cancelled',reason='idle',changed=now() WHERE state='uploading' AND reserved AND NOT purged
+   AND (changed<now()-interval '1 day' OR reserved_at<now()-interval '12 hours'-size/131072*interval '1 second')
+   AND link IN (SELECT id FROM links WHERE kind='request');
  DELETE FROM sessions WHERE expires<=now() OR seen<now()-interval '90 minutes';
  DELETE FROM counters WHERE expires<now();DELETE FROM challenges WHERE expires<now();DELETE FROM visitors WHERE expires<now();
  UPDATE outbox SET payload='' WHERE status IN ('failed','uncertain','captured','accepted','delivered') AND ((kind='code' AND created<now()-interval '10 minutes') OR created<now()-interval '30 days');
@@ -212,6 +219,9 @@ func (a *app) cleanup(ctx context.Context) error {
 		return e
 	}
 	a.revokeStale(ctx)
+	if e = a.cleanMedia(ctx); e != nil {
+		return e
+	}
 	if e = a.maintainGrants(ctx); e != nil {
 		return e
 	}

@@ -78,11 +78,19 @@ type request struct {
 	link    Link
 }
 
-func (x *request) read(dst any) error {
+// Only a signed-in member or an admitted visitor may send a long list.
+func (x *request) read(dst any) error { return x.decode(dst, 4<<20, 2*time.Minute) }
+
+// Bodies are buffered before any credential is checked. Keep them small and
+// brief so unauthenticated connections cannot accumulate memory.
+func (x *request) readSmall(dst any) error { return x.decode(dst, 16<<10, 15*time.Second) }
+func (x *request) decode(dst any, limit int64, patience time.Duration) error {
 	if !strings.HasPrefix(x.r.Header.Get("Content-Type"), "application/json") {
 		return invalid
 	}
-	d := json.NewDecoder(http.MaxBytesReader(x.w, x.r.Body, 4<<20))
+	// The server clears this deadline once the whole body has been read.
+	_ = http.NewResponseController(x.w).SetReadDeadline(time.Now().Add(patience))
+	d := json.NewDecoder(http.MaxBytesReader(x.w, x.r.Body, limit))
 	d.DisallowUnknownFields()
 	if e := d.Decode(dst); e != nil {
 		return invalid
@@ -103,7 +111,13 @@ func (x *request) ip() string {
 				if peer := net.ParseIP(x.r.Header.Get("X-Real-IP")); peer != nil {
 					return peer.String()
 				}
+				return ip.String()
 			}
+		}
+		if x.r.Header.Get("X-Real-IP") != "" && (ip.IsPrivate() || ip.IsLoopback()) {
+			x.proxyNotice.Do(func() {
+				log.Printf("untrusted_proxy peer=%s clients share their limits until it is listed in trustedProxies", ip)
+			})
 		}
 		return ip.String()
 	}
@@ -182,6 +196,7 @@ func (a *app) registerAPI(mux *http.ServeMux, public bool) {
 	add("GET /api/media/{media}", guest, getImage)
 	if !public {
 		add("POST /api/login", guest, login)
+		add("POST /api/enroll", guest, enroll)
 		add("POST /api/factor", guest, factor)
 		add("POST /api/logout", staff, logout)
 		add("GET /api/me", staff, me)
@@ -203,6 +218,7 @@ func (a *app) registerAPI(mux *http.ServeMux, public bool) {
 		add("POST /api/media", staff, putImage)
 		add("GET /api/admin", admin, adminInfo)
 		add("POST /api/admin", admin, updateAdmin)
+		add("POST /api/admin/enroll", admin, createEnrollment)
 		add("POST /api/admin/resolve/{file}", admin, resolve)
 		add("POST /api/admin/mail", admin, testMail)
 		add("GET /api/admin/mail/{mail}", admin, mailPreview)
@@ -309,6 +325,7 @@ func (a *app) router(public bool) http.Handler {
 	}
 	target, _ := url.Parse(base)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w = a.steady(w)
 		defer func() {
 			if v := recover(); v != nil {
 				if v != http.ErrAbortHandler {

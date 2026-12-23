@@ -63,8 +63,11 @@ scripts/compose up -d db
 scripts/compose run --rm app validate-config
 scripts/compose run --rm app check
 scripts/compose up -d app
+scripts/compose run --rm app enroll-code NOM
 scripts/compose ps
 ```
+
+Substitueix `NOM` pel teu compte d’administració. L’ordre mostra el codi que cal per configurar el segon factor en el primer accés. Per a la resta de l’equip, crea els codis a Administració, a l’apartat Equip. Cada codi caduca al cap de 24 hores.
 
 El perfil s’executa amb l’UID i el GID de qui l’ha creat. Si fas la preparació com a superusuari, l’aplicació utilitza els identificadors 10001 per defecte. Pots escollir uns altres identificadors sense privilegis amb `--uid` i `--gid`. L’arrencada inicial de PostgreSQL crea el rol restringit `st_app`. El compte de preparació de la base de dades queda separat.
 
@@ -78,7 +81,11 @@ Si defineixes `panelURL`, envia el trànsit d’aquest altre domini a `127.0.0.1
 
 Adapta el [model per a Nginx](../deploy/nginx.example.conf). Conserva `Host` i `Origin` i permet `HEAD`, `PATCH`, intervals de descàrrega i fragments de 4 MiB. Evita registrar els cossos de les peticions, les rutes dels enllaços i les galetes. Revisa les [directives de proxy](https://nginx.org/en/docs/http/ngx_http_proxy_module.html) i les [regles d’accés](https://nginx.org/en/docs/http/ngx_http_access_module.html).
 
-Per defecte, els límits per adreça s’apliquen a la connexió directa. Si hi ha un proxy, indica a `trustedProxies` només les IP privades exactes del darrer salt que sobreescriu `X-Real-IP`. Si l’origen no és de confiança, s’ignora aquesta capçalera. Mantén els ports locals fora de l’abast d’altres clients.
+Per defecte, els límits per adreça s’apliquen a la connexió directa. Si hi ha un proxy, indica a `trustedProxies` només les IP privades exactes del darrer salt que sobreescriu `X-Real-IP`. Si l’origen no és de confiança, s’ignora aquesta capçalera i tots els clients comparteixen els mateixos límits.
+
+Amb Compose i un proxy al mateix amfitrió, les peticions arriben des de la passarel·la de la xarxa. El model la fixa a `172.30.84.1`. Si aquest rang ja s’utilitza, canvia’l amb `ST_SUBNET` i `ST_GATEWAY` i adapta `trustedProxies`. Revisa els registres després del primer accés. Si hi apareix `untrusted_proxy`, l’adreça que indica és la que cal comprovar i afegir.
+
+El servidor limita els intents abans d’enviar-los a DSM, però DSM veu totes les entrades des de l’adreça de SynoTransfer. Revisa el [bloqueig automàtic de DSM](https://kb.synology.com/en-global/DSM/help/DSM/AdminCenter/connection_security_autoblock) perquè els errors d’una persona no bloquegin el servei. Mantén els ports locals fora de l’abast d’altres clients.
 
 Comprova `/healthz` a cada domini. Sense sessió, `/team/api/me` ha de retornar 401 amb un sol domini. Amb dos dominis, comprova que `/api/me` retorna 401 al tauler. En tots dos casos, `/api/admin` ha de retornar 404 a `publicURL`. Verifica el codi font a `/source` i la llicència a `/license`.
 

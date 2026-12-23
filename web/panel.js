@@ -60,17 +60,20 @@ function auth(entry = null, user = '') {
   document.title = t('signIn') + ' | ' + cfg.brand.name
   applyBrand(cfg.brand)
   const enroll = entry?.enroll,
-    step = !!entry
+    step = !!entry,
+    locked = enroll && !entry.secret
   const title = t(step ? (enroll ? 'authSetup' : 'verifyTitle') : 'signIn')
   const intro = t(
-    step ? (enroll ? 'authIntro' : 'verifyText') : cfg.mode === 'sandbox' ? 'sandboxLogin' : 'welcomeLogin',
+    step ? (locked ? 'enrollIntro' : enroll ? 'authIntro' : 'verifyText') : cfg.mode === 'sandbox' ? 'sandboxLogin' : 'welcomeLogin',
   )
   app.innerHTML = `<div class="auth-screen">
  <div class="auth-left"><header>${logo()}${language()}</header>
  <section class="auth-content"><h1>${title}</h1><p class="lead">${intro}</p>
  <form id="login" class="form">
  ${
-   step
+   locked
+     ? field('enrollCode', text('enrollment', '', 'maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" required'))
+     : step
      ? `${enroll ? `<div class="enroll"><img width="194" height="194" alt="${t('authAlt')}" src="${entry.qr}"><details><summary>${t('authKey')}</summary><code>${entry.secret}</code></details></div>` : ''}
  ${field('code', text('code', '', 'inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" autofocus required'))}`
      : `${field('user', text('user', user, 'autocomplete="username" autocapitalize="none" spellcheck="false" required'))}
@@ -78,7 +81,7 @@ function auth(entry = null, user = '') {
  ${cfg.mode === 'synology' ? `<details class="dsm-otp"><summary>${t('useDsm')}</summary>${field('synologyCode', text('otp', '', 'inputmode="numeric" maxlength="12" autocomplete="one-time-code"'))}</details>` : ''}`
  }
  <div role="alert" class="form-error" hidden></div>
- <button class="btn primary large full" type="submit">${t(step ? 'enter' : 'next')}${icon('next')}</button>
+ <button class="btn primary large full" type="submit">${t(step && !locked ? 'enter' : 'next')}${icon('next')}</button>
  ${step ? button('back', 'switchUser', 'data-reset', 'ghost') : ''}</form>
  </section><div class="auth-foot">${footer()}<span>${esc(cfg.version)}</span></div></div>
  <div class="auth-art" aria-hidden="true"><img src="${art(cfg.brand)}" alt=""></div>
@@ -90,7 +93,7 @@ function auth(entry = null, user = '') {
   }
   if (step) {
     $('[data-reset]').onclick = () => auth(null, user)
-    $('input[name="code"]').focus()
+    $(locked ? 'input[name="enrollment"]' : 'input[name="code"]').focus()
   }
   $('#login').onsubmit = async (e) => {
     e.preventDefault()
@@ -104,6 +107,9 @@ function auth(entry = null, user = '') {
         if (!step) {
           const result = await api('/api/login', input)
           auth(result, input.user)
+        } else if (locked) {
+          const setup = await api('/api/enroll', { challenge: entry.challenge, code: input.enrollment })
+          auth({ ...entry, ...setup }, user)
         } else {
           await api('/api/factor', { challenge: entry.challenge, code: input.code })
           await loadMe()
@@ -118,7 +124,9 @@ function auth(entry = null, user = '') {
         if (error.key === 'nas_otp' && $('.dsm-otp')) $('.dsm-otp').open = true
         notice.hidden = false
         notice.textContent = errText(error)
-        const target = form.querySelector(step ? 'input[name="code"]' : 'input[name="password"]')
+        const target = form.querySelector(
+          locked ? 'input[name="enrollment"]' : step ? 'input[name="code"]' : 'input[name="password"]',
+        )
         if (target) {
           target.focus()
           target.select()

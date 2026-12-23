@@ -79,6 +79,7 @@ async function run() {
     for (const [key, what] of [
       ['admin', '[name=brand_name]'],
       ['admin/policies', '.policy'],
+      ['admin/team', '[data-enroll]'],
       ['admin/storage', '[name=roots]'],
       ['admin/mail', '[name=provider]'],
       ['admin/pendingFiles', '.admin-form'],
@@ -99,6 +100,20 @@ async function run() {
         await p.locator('#settings [type=submit]').click()
         await p.getByText('S’han desat els canvis.', { exact: true }).waitFor()
         await shot(p, 'politiques-caducitat')
+      }
+      if (key === 'admin/team') {
+        await shot(p, 'equip')
+        const waiting = await p.locator('[data-enroll]').count()
+        await p.locator('[data-enroll]').first().click()
+        const valid = /^([A-Z2-7]{4}-){3}[A-Z2-7]{4}$/.test(await p.locator('dialog .link-field input').inputValue())
+        assert.ok(valid, 'Invalid setup code format')
+        await shot(p, 'codi-alta')
+        await p.keyboard.press('Escape')
+        await p.locator('dialog').waitFor({ state: 'detached' })
+        await p
+          .locator('[data-enroll]')
+          .nth(waiting - 1)
+          .waitFor()
       }
       if (key === 'nas') {
         await p.locator('.browser-name').filter({ hasText: 'Clients' }).waitFor()
@@ -157,8 +172,8 @@ async function run() {
       const link = new URL(u)
       assert.equal(link.origin, cfg.panelURL)
       assert.match(link.pathname, /^\/l\/[0-9a-f]{32}$/)
-      const cookieNames = async (path) => (await c.cookies(cfg.panelURL + path)).map((item) => item.name)
-      assert.deepEqual(await cookieNames('/team/api/me'), ['st_team'])
+      const cookieNames = async (path) => (await c.cookies(cfg.panelURL + path)).map((item) => item.name).sort()
+      assert.deepEqual(await cookieNames('/team/api/me'), ['st_device', 'st_team'])
       assert.deepEqual(await cookieNames('/api' + link.pathname + '/view'), ['st_guest'])
       assert.deepEqual(await cookieNames(link.pathname), [])
       assert.equal((await c.request.get(cfg.panelURL + '/team/api/me')).status(), 200)

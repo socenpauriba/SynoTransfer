@@ -1,10 +1,8 @@
 # Comunicar un problema de seguretat
 
-SynoTransfer està en beta. Envia els informes al responsable de la instal·lació o al canal privat del repositori que distribueix la teva versió.
+SynoTransfer està en beta. Si el problema afecta una instal·lació concreta, avisa també la persona que l’administra.
 
-**No obris una incidència pública amb informació sensible.** Si l’allotjament disposa d’un canal privat de seguretat, utilitza’l. A GitHub, quan estigui habilitat, és [Security → Report a vulnerability](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). El projecte encara no té un canal públicament anunciat. Abans de publicar el repositori cal activar i provar aquesta via o indicar una adreça privada de contacte.
-
-Si el canal encara no està disponible, comunica al responsable del projecte que necessites una via privada. Reserva’n els detalls fins que la tinguis.
+**No obris una incidència pública amb informació sensible.** Fes servir el [formulari privat de GitHub](https://github.com/socenpauriba/SynoTransfer/security/advisories/new). Si GitHub indica que no està disponible, obre una incidència que només demani un contacte privat i reserva’n els detalls fins que el tinguis.
 
 ## Informació per a la notificació privada
 

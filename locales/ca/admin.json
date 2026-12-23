@@ -98,5 +98,13 @@
   "ownerGrant": "L’autorització de la persona que va crear la sol·licitud ja no és vigent.",
   "ownerDenied": "No s’ha pogut verificar el permís d’escriptura a la carpeta.",
   "queuedCheck": "S’ha demanat una nova comprovació.",
-  "queuedApproval": "Lliurament autoritzat. El fitxer es tornarà a verificar abans de desar-lo."
+  "queuedApproval": "Lliurament autoritzat. El fitxer es tornarà a verificar abans de desar-lo.",
+  "team": "Equip",
+  "teamHint": "Aquests comptes encara no tenen el doble factor. Crea un codi d’alta per a cada persona i fes-l’hi arribar per una via en què puguis confirmar qui és.",
+  "teamReady": "Tots els comptes actius tenen el doble factor activat.",
+  "createEnrollCode": "Crea un codi d’alta",
+  "enrollCodeUntil": "Codi vigent fins al {date}",
+  "enrollCodeOnce": "El codi per a {user} caduca el {date} i només serveix una vegada. No es tornarà a mostrar.",
+  "enrolled": "Alta del doble factor",
+  "factor_alert": "Avís de seguretat"
 }

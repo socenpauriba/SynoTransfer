@@ -49,6 +49,7 @@ async function run() {
     for (const [key, what] of Object.entries({
       admin: '[name=brand_name]',
       'admin/policies': '.policy',
+      'admin/team': '[data-enroll]',
       'admin/storage': '[name=roots]',
       'admin/mail': '[name=provider]',
       'admin/pendingFiles': '#settings',

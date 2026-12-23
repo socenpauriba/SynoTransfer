@@ -185,5 +185,9 @@
   "pausedSync": "Unable to update progress. Trying again shortly.",
   "reviewPending": "Review pending deliveries",
   "submissions": "Submissions",
-  "waitingForBytes": "Waiting for the file"
+  "waitingForBytes": "Waiting for the file",
+  "enrollCode": "Setup code",
+  "enrollIntro": "You need a setup code to turn on your second factor. Ask your SynoTransfer administrator for it.",
+  "event_enroll_code": "Setup code created",
+  "event_enrolled": "Second factor turned on"
 }

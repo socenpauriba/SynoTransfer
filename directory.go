@@ -264,7 +264,7 @@ func expireExcluded(ctx context.Context, tx *sql.Tx, active map[string]TeamMembe
 	// Lock in the same order as factor(). Expired enrollments and grant boxes
 	// are then logged out of DSM by the regular maintenance loop.
 	for _, q := range []string{`UPDATE enrollment SET expires=now() WHERE expires>now() AND`,
-		`UPDATE members SET valid_until=now() WHERE valid_until>now() AND`,
+		`UPDATE members SET valid_until=now(),enroll_code='',enroll_until=NULL WHERE (valid_until>now() OR enroll_code<>'') AND`,
 		`DELETE FROM sessions WHERE`} {
 		if _, e := tx.ExecContext(ctx, q+` name NOT IN (SELECT jsonb_array_elements_text($1::jsonb))`, data); e != nil {
 			return e

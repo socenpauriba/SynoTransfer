@@ -73,7 +73,11 @@ class Browser:
         )
         file = folder / (name + ".totp.key")
         if reply["enroll"]:
-            file.write_text(reply["secret"])
+            assert "secret" not in reply and "qr" not in reply
+            step = {"challenge": reply["challenge"], "code": "AAAA-AAAA-AAAA-AAAA"}
+            self.call("/api/enroll", step, expect=401)
+            step["code"] = (folder / (name + ".enroll.key")).read_text().strip()
+            file.write_text(self.call("/api/enroll", step)["secret"])
             file.chmod(0o600)
         for i in range(2):
             try:

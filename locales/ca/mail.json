@@ -25,5 +25,9 @@
   "test_subject": "Prova de correu de {brand}",
   "test_text": "Aquest missatge comprova la configuració del correu.",
   "mail_until": "Disponible fins al {date}.",
-  "mail_source": "Codi font"
+  "mail_source": "Codi font",
+  "enrolled_subject": "S’ha activat el doble factor a {brand}",
+  "enrolled_text": "S’ha configurat una aplicació d’autenticació per al teu compte. Si no has estat tu, avisa l’administrador i canvia la contrasenya de Synology.",
+  "factor_alert_subject": "Intents d’accés fallits a {brand}",
+  "factor_alert_text": "Algú ha entrat la teva contrasenya i ha fallat diverses vegades el codi de verificació. Si no has estat tu, avisa l’administrador i canvia la contrasenya de Synology."
 }

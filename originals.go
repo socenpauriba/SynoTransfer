@@ -345,7 +345,7 @@ func (a *app) enumerate(ctx context.Context, l Link, prior Manifest, initial boo
 	return ac.memberGrant, roots, files, nil
 }
 func (a *app) initialManifest(ctx context.Context, l Link) (Manifest, error) {
-	release, e := a.slot()
+	release, e := a.slot(ctx)
 	if e != nil {
 		return Manifest{}, e
 	}
@@ -371,7 +371,9 @@ func (a *app) refresh(ctx context.Context, l Link, approvals []string) ([]Origin
 	if l.Kind != "share" || !l.live() {
 		return nil, nil, gone
 	}
-	release, e := a.slot()
+	x, visiting := ctx.(*request)
+	visiting = visiting && x.public
+	release, e := a.slot(ctx)
 	if e != nil {
 		return nil, nil, e
 	}
@@ -413,10 +415,20 @@ func (a *app) refresh(ctx context.Context, l Link, approvals []string) ([]Origin
 		if !known {
 			key = signed(a.vault.signing, "original:"+l.ID+":"+n.Path+":"+n.Identity)[:32]
 		}
+		if visiting && !l.Opt.Automatic && (!known || n.Revision != before.Revision) {
+			// The owner has not approved this version. A visitor cannot see it,
+			// so a visit must not read it from the NAS either.
+			if known {
+				next.Entries = append(next.Entries, before)
+			}
+			continue
+		}
 		actual := before
 		// Small files are revalidated even on a same-second replacement. Large
 		// files are independently verified again block-by-block on every download.
-		if !known || n.Revision != before.Revision || n.Size <= 16<<20 || len(approvals) > 0 {
+		// Repeated visits rely for a few minutes on the last complete check.
+		small := n.Size <= 16<<20 && !(visiting && a.verified.recent(before))
+		if !known || n.Revision != before.Revision || small || len(approvals) > 0 {
 			actual, e = a.snapshot(ctx, g, n, entry.name, key)
 			if errors.Is(e, nas.Denied) || errors.Is(e, nas.Missing) {
 				continue
@@ -424,6 +436,7 @@ func (a *app) refresh(ctx context.Context, l Link, approvals []string) ([]Origin
 			if e != nil {
 				return nil, nil, e
 			}
+			a.verified.mark(actual)
 		}
 		if known && actual.Revision == before.Revision && actual.Digest != before.Digest {
 			// A replacement is indistinguishable from an edit under this clock resolution.
@@ -596,7 +609,8 @@ func (x *request) approvedOriginal(key string) (Original, error) {
 	// A second-resolution filesystem clock cannot detect every edit.
 	// Retain the same small-file preflight as the listing. Every streamed
 	// block, including a partial range, is also verified before sending.
-	if o.Size <= 16<<20 {
+	// Range requests, which players and readers repeat, reuse a recent check.
+	if o.Size <= 16<<20 && (x.r.Header.Get("Range") == "" || !x.verified.recent(o)) {
 		n := nas.Node{Path: o.Path, Read: true, Revision: o.Revision, Identity: o.Identity, Size: o.Size}
 		current, e := x.snapshot(x, g, n, o.Name, o.ID)
 		if e != nil {
@@ -605,6 +619,7 @@ func (x *request) approvedOriginal(key string) (Original, error) {
 		if current.stamp() != o.stamp() {
 			return empty, changed
 		}
+		x.verified.mark(o)
 	}
 	return o, nil
 }

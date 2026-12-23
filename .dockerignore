@@ -1,6 +1,7 @@
 **
 !.dockerignore
 !.gitattributes
+!.github/dependabot.yml
 !.github/workflows/test.yml
 !.gitignore
 !CONTRIBUTING.md
@@ -63,6 +64,7 @@
 !docs/transfer-engine.md
 !docs/updates.md
 !downloads.go
+!enroll.go
 !go.mod
 !go.sum
 !grants.go
@@ -92,6 +94,8 @@
 !licenses/golang.org-x-sys-PATENTS.txt
 !licenses/golang.org-x-text-LICENSE.txt
 !licenses/golang.org-x-text-PATENTS.txt
+!limits.go
+!limits_test.go
 !links.go
 !locales.go
 !locales/ca/access.json
@@ -123,6 +127,7 @@
 !migrations/006_reservations.sql
 !migrations/007_received.sql
 !migrations/008_directory.sql
+!migrations/009_limits.sql
 !model.go
 !originals.go
 !originals_test.go

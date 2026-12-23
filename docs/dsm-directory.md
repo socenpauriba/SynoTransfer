@@ -13,6 +13,8 @@ Per defecte només poden entrar els comptes de `team`. La sincronització permet
 
 El recompte indica quins comptes poden provar d’entrar. File Station comprova l’accés a cada inici de sessió. Les credencials d’administració del NAS no entren al contenidor.
 
+Quan el compte nou s’hagi sincronitzat, obre **Administració → Equip** i crea un [codi d’alta](operations.md#incidències-habituals) per configurar el segon factor. El codi caduca al cap de 24 hores. Si en generes un altre, l’anterior deixa de ser vàlid. Els comptes que ja tenen el segon factor configurat no necessiten cap codi d’alta.
+
 ## Activació amb Docker Compose al NAS
 
 Fes servir una versió que inclogui `check-directory` i la migració 008. Desa una còpia privada de la configuració anterior. Prepara `private/app/directory-preview.json` a partir de `private/app/config.local.json`. Conserva el propietari de l’aplicació i els permisos `0600`.
