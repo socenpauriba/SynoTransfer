@@ -101,6 +101,7 @@ func (x *request) streamItem(w io.Writer, d downloadEntry, r interval) error {
 	first := r.start / chunkSize * chunkSize
 	last := min(d.Size, (r.start+r.length+chunkSize-1)/chunkSize*chunkSize)
 	var stream io.ReadCloser
+	var ac sourceAccess
 	if d.received != nil {
 		g, e := x.checkReceipt(d.received)
 		if e != nil || r.length == 0 {
@@ -111,11 +112,12 @@ func (x *request) streamItem(w io.Writer, d downloadEntry, r interval) error {
 			return e
 		}
 	} else if d.original != nil {
-		g, e := x.checkOriginal(x, x.link, *d.original)
+		var e error
+		ac, e = x.checkOriginal(x, x.link, *d.original)
 		if e != nil {
 			return e
 		}
-		stream, e = x.store.Open(x, g, d.original.Path, first, last-first, d.Size)
+		stream, e = x.store.Open(x, ac.memberGrant, d.original.Path, first, last-first, d.Size)
 		if e != nil {
 			return e
 		}
@@ -164,7 +166,7 @@ func (x *request) streamItem(w io.Writer, d downloadEntry, r interval) error {
 				return e
 			}
 			if d.original != nil {
-				if _, e := x.checkOriginal(x, x.link, *d.original); e != nil {
+				if e := ac.recheck(x, x.link, *d.original); e != nil {
 					return e
 				}
 			}

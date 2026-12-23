@@ -346,6 +346,16 @@ func browse(x *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var ac sourceAccess
+	if !dirOnly {
+		if m, ok := x.member(x.user); !ok || !m.Publish {
+			st.AutoSources = false
+		}
+		ac, err = x.resolveSources(x, st, g, []string{p})
+		if err != nil {
+			return nil, err
+		}
+	}
 	list := []obj{}
 	next := -1
 	var writable bool
@@ -377,27 +387,56 @@ func browse(x *request) (any, error) {
 				return nil, e
 			}
 		}
+		if len(ac.extra) != 0 {
+			members, err := x.readableNodes(x, ac.memberGrant, ac.extra)
+			if err != nil {
+				return nil, err
+			}
+			var nodes []nas.Node
+			for _, root := range ac.extra {
+				if n, ok := members[root]; ok && n.Dir {
+					nodes = append(nodes, n)
+				}
+			}
+			visible, err := ac.shared(x, nodes)
+			if err != nil {
+				return nil, err
+			}
+			for _, n := range visible {
+				show(n)
+			}
+		}
 	} else {
-		if (dirOnly && !nas.Allowed(p, st.Receive)) || (!dirOnly && !nas.Allowed(p, st.Roots)) {
-			return nil, forbidden
-		}
-		folder, e := x.store.Stat(x, g, p)
-		if e != nil || !folder.Dir || !folder.Read {
-			return nil, forbidden
-		}
 		if dirOnly {
-			if _, _, e = x.canReceive(x, x.user, p, ""); e != nil {
-				return nil, e
+			if !nas.Allowed(p, st.Receive) {
+				return nil, forbidden
+			}
+			if _, _, err = x.canReceive(x, x.user, p, ""); err != nil {
+				return nil, err
 			}
 			writable = true
+		} else {
+			folder, e := ac.stat(x, p)
+			if errors.Is(e, nas.Expired) || errors.Is(e, nas.Offline) {
+				return nil, e
+			}
+			if e != nil || !folder.Dir || !folder.Read {
+				return nil, forbidden
+			}
 		}
 		offset := valueInt(q, "offset", 0)
 		if offset < 0 || offset > 1000000 {
 			return nil, invalid
 		}
-		page, total, e := x.store.List(x, g, p, offset, 100)
-		if e != nil {
-			return nil, e
+		var page []nas.Node
+		var total int
+		if dirOnly {
+			page, total, err = x.store.List(x, g, p, offset, 100)
+		} else {
+			page, total, err = ac.list(x, p, offset, 100)
+		}
+		if err != nil {
+			return nil, err
 		}
 		for _, child := range page {
 			show(child)

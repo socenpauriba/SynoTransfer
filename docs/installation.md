@@ -17,19 +17,31 @@ Per defecte, SynoTransfer només admet els noms de DSM que figuren a `team`. Si 
 | Identitat | Permisos necessaris |
 |---|---|
 | Compte personal | Lectura a les carpetes que podrà explorar. Per rebre material també cal poder crear-hi fitxers i subcarpetes. |
-| Compte de servei | Lectura, creació de subcarpetes i escriptura només dins les destinacions habilitades. Necessita tornar a llegir el resultat per verificar-lo. |
+| Compte de servei | Lectura per detectar originals. A les destinacions de recepció també cal poder crear subcarpetes, escriure i tornar a llegir els fitxers per verificar-los. |
 | Administrador de SynoTransfer | Compte personal amb `admin` al fitxer de configuració. Per resoldre un lliurament ha de poder escriure a la carpeta original. |
 
-Revisa els permisos heretats. La llista `nas.roots` limita les carpetes d’origen i les destinacions fixes. A l’administració pots restringir-la i triar quines carpetes admeten recepcions. Tria arrels amb rutes de File Station, com `/Studio/Inbox`. Una ruta del sistema de fitxers del contenidor no és una ruta de File Station.
+Revisa els permisos heretats. La llista `nas.roots` defineix les rutes fixes. A l’administració pots restringir-la i triar quines carpetes admeten recepcions. Fes servir rutes de File Station, com `/Studio/Inbox`.
 
 ### Bústia comuna i altres destinacions
 
 Per defecte, SynoTransfer comprova que tant el membre de l’equip com el compte de servei puguin escriure a la destinació. Pots ajustar dues opcions de `nas` al fitxer d’instal·lació.
 
 - Amb `"sharedInbox": true`, el membre de l’equip només necessita lectura a `nas.inbox` per demanar-hi fitxers. El servei els desa en una carpeta nova per a cada lot. La regla s’aplica mentre aquesta ruta exacta sigui la bústia predeterminada. Si tries una altra destinació, fins i tot una subcarpeta, cal que tots dos comptes hi puguin escriure.
-- Amb `"discoverShares": true`, el selector de destinacions consulta a File Station les carpetes compartides on pot escriure el compte de servei. L’usuari només pot triar carpetes on també pugui escriure. Queden fora `home`, `homes`, `docker` i les unitats que ja tenen rutes a `nas.roots`. Pots desactivar la detecció al tauler d’administració, a l’apartat d’emmagatzematge. Per publicar originals, continua vigent la llista de carpetes autoritzades.
+- Amb `"discoverShares": true`, pots configurar per separat la detecció de destinacions i la d’originals a **Administració → Emmagatzematge**. Per triar una destinació nova, tant l’usuari com el compte de servei hi han de poder escriure.
 
 Tothom amb lectura de la bústia pot veure els lliuraments dels altres. Mantén les dades temporals i els fitxers pendents en carpetes privades fora de la bústia. Comprova els permisos amb un compte normal abans d’obrir el servei.
+
+### Compartir originals de carpetes noves
+
+La detecció d’originals està desactivada per defecte, també si ja detectaves destinacions. Si `nas.discoverShares` ja és `true`, pots fer els passos següents sense reiniciar el contenidor.
+
+1. A DSM, dona accés de lectura a la carpeta nova al compte de servei i a les persones que hi compartiran originals. Aquestes persones han de tenir permís per publicar a SynoTransfer.
+2. A **Administració → Emmagatzematge → Detecció de carpetes compartides**, activa l’opció per compartir originals i desa els canvis. Pots excloure rutes senceres, com `/Projectes/Privat`, una per línia. L’exclusió també afecta les subcarpetes.
+3. Torna a obrir el selector de **Comparteix originals**. SynoTransfer consulta File Station en aquell moment. Quan afegeixis més carpetes, només hauràs de donar els permisos a DSM i tornar a obrir el selector.
+
+Les dues opcions de detecció ometen `home`, `homes`, `docker` i les carpetes compartides que ja tenen alguna ruta a `nas.roots`. Per exemple, si hi consta `/Estudi/Bústia`, la detecció no obre la resta d’`/Estudi`. Les rutes fixes conserven les seves regles. Les exclusions d’originals no afecten les recepcions.
+
+SynoTransfer llegeix els originals amb el compte personal. Si un dels dos comptes perd l’accés a una ruta detectada, els enllaços existents deixen de servir aquell contingut. Desactivar la detecció també n’atura l’accés. Per retirar definitivament un enllaç, revoca’l.
 
 ## Docker Compose
 

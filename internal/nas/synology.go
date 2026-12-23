@@ -169,7 +169,7 @@ func (s *Synology) Login(ctx context.Context, user, pass, otp string) (Grant, er
 	if len(l.SID) > 2048 || len(l.Token) > 2048 || !tokenPattern.MatchString(l.SID) || (l.Token != "" && !tokenPattern.MatchString(l.Token)) {
 		return Grant{}, Denied
 	}
-	g := Grant{user, l.SID, l.Token}
+	g := Grant{User: user, ID: l.SID, Token: l.Token}
 	if err := s.Validate(ctx, g); err != nil {
 		s.Logout(ctx, g)
 		return Grant{}, err
@@ -247,26 +247,6 @@ func (r synoRow) node(p string) (Node, error) {
 
 var additional = []string{"size", "perm", "time", "owner"}
 
-// A configured path such as /Studio/Inbox must never make the rest of
-// /Studio accessible through discovery, even when DSM returns a case alias.
-func (s *Synology) eligibleShare(p string) bool {
-	if !Valid(p) || strings.Count(p, "/") != 1 || strings.HasPrefix(p, "/@") || strings.HasPrefix(p, "/#") {
-		return false
-	}
-	for _, reserved := range []string{"/docker", "/home", "/homes"} {
-		if strings.EqualFold(p, reserved) {
-			return false
-		}
-	}
-	for _, root := range s.roots {
-		first, _, _ := strings.Cut(root[1:], "/")
-		if strings.EqualFold(p, "/"+first) {
-			return false
-		}
-	}
-	return true
-}
-
 // WritableShares refreshes the optional receive scope from the service
 // account. A failed refresh revokes the previous scope. Operations on fixed
 // paths do not wait for discovery, even if File Station is slow.
@@ -274,6 +254,19 @@ func (s *Synology) WritableShares(ctx context.Context, service Grant) ([]string,
 	s.shareMu.Lock()
 	defer s.shareMu.Unlock()
 	s.discovered = nil
+	roots, err := s.listShares(ctx, service, true)
+	if err != nil {
+		return nil, err
+	}
+	s.discovered = append([]string(nil), roots...)
+	return roots, nil
+}
+
+func (s *Synology) ReadableShares(ctx context.Context, service Grant) ([]string, error) {
+	return s.listShares(ctx, service, false)
+}
+
+func (s *Synology) listShares(ctx context.Context, service Grant, onlyWritable bool) ([]string, error) {
 	if service.ID == "" {
 		return nil, Denied
 	}
@@ -281,7 +274,7 @@ func (s *Synology) WritableShares(ctx context.Context, service Grant) ([]string,
 		Shares []synoRow `json:"shares"`
 		Total  int       `json:"total"`
 	}
-	if err := s.call(ctx, service, "FileStation.List", "list_share", 2, parameters{"onlywritable": true, "limit": 100, "offset": 0}, &data); err != nil {
+	if err := s.call(ctx, service, "FileStation.List", "list_share", 2, parameters{"onlywritable": onlyWritable, "limit": 100, "offset": 0}, &data); err != nil {
 		return nil, err
 	}
 	if data.Shares == nil || data.Total != len(data.Shares) || len(data.Shares) > 100 {
@@ -290,12 +283,11 @@ func (s *Synology) WritableShares(ctx context.Context, service Grant) ([]string,
 	var roots []string
 	for _, row := range data.Shares {
 		p := norm.NFC.String(row.Path)
-		if row.Code != 0 || row.Directory == nil || !*row.Directory || !s.eligibleShare(p) || p != "/"+norm.NFC.String(row.Name) || Allowed(p, roots) {
+		if row.Code != 0 || row.Directory == nil || !*row.Directory || !EligibleShare(p, s.roots) || p != "/"+norm.NFC.String(row.Name) || Allowed(p, roots) {
 			continue
 		}
 		roots = append(roots, p)
 	}
-	s.discovered = append([]string(nil), roots...)
 	return roots, nil
 }
 
@@ -308,8 +300,16 @@ func (s *Synology) allowed(p string) bool {
 	return Allowed(p, s.discovered)
 }
 
+func (s *Synology) canRead(g Grant, p string) bool {
+	if len(g.readRoots) > 0 && Allowed(p, g.readRoots) {
+		share, _, _ := strings.Cut(p[1:], "/")
+		return g.ID != "" && EligibleShare("/"+share, s.roots)
+	}
+	return s.allowed(p)
+}
+
 func (s *Synology) Stat(ctx context.Context, g Grant, p string) (Node, error) {
-	if !s.allowed(p) {
+	if !s.canRead(g, p) {
 		return Node{}, Denied
 	}
 	var data listResponse
@@ -321,8 +321,49 @@ func (s *Synology) Stat(ctx context.Context, g Grant, p string) (Node, error) {
 	}
 	return data.Files[0].node(p)
 }
+
+// ReadableNodes checks a page of file permissions without one round trip per
+// file. Match by canonical path, never by position in a DSM response.
+func (s *Synology) ReadableNodes(ctx context.Context, g Grant, paths []string) (map[string]Node, error) {
+	requested := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		if !s.canRead(g, p) {
+			return nil, Denied
+		}
+		requested[p] = true
+	}
+	result := make(map[string]Node, len(paths))
+	for len(paths) > 0 {
+		batch := paths[:min(100, len(paths))]
+		paths = paths[len(batch):]
+		var data listResponse
+		if err := s.call(ctx, g, "FileStation.List", "getinfo", 2, parameters{"path": batch, "additional": additional}, &data); err != nil {
+			return nil, err
+		}
+		if len(data.Files) != len(batch) {
+			return nil, Offline
+		}
+		for _, row := range data.Files {
+			p := norm.NFC.String(row.Path)
+			if !requested[p] {
+				return nil, Invalid
+			}
+			delete(requested, p)
+			n, err := row.node(p)
+			if errors.Is(err, Denied) || errors.Is(err, Missing) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			result[p] = n
+		}
+	}
+	return result, nil
+}
+
 func (s *Synology) List(ctx context.Context, g Grant, p string, offset, limit int) ([]Node, int, error) {
-	if !s.allowed(p) || offset < 0 || limit < 1 || limit > 1000 {
+	if !s.canRead(g, p) || offset < 0 || limit < 1 || limit > 1000 {
 		return nil, 0, Denied
 	}
 	var data listResponse
@@ -404,7 +445,7 @@ func (s *Synology) Put(ctx context.Context, g Grant, folder, name string, src io
 	return parse(res, nil, false)
 }
 func (s *Synology) Open(ctx context.Context, g Grant, p string, offset, length, total int64) (io.ReadCloser, error) {
-	if !s.allowed(p) || offset < 0 || length < 0 || offset > total || length > total-offset {
+	if !s.canRead(g, p) || offset < 0 || length < 0 || offset > total || length > total-offset {
 		return nil, Denied
 	}
 	q := args("FileStation.Download", "download", 2, parameters{"path": []string{p}, "mode": "download"})

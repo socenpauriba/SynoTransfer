@@ -39,6 +39,13 @@ def create(base, binary, port, dsn, capacity=256, separate=False):
     acl["reader"][root + "/Privada"] = ""
     acl["publisher"][root + "/Privada"] = ""
     acl["service"] = {root: "rw", root + "/SenseServei": ""}
+    # This read-only share is outside the configured roots. An administrator
+    # can opt into discovery without making it an upload destination.
+    for account in ("admin", "service"):
+        acl[account]["/Clients"] = "r"
+    (base / "sandbox/Clients/Intern").mkdir(parents=True, mode=0o700)
+    private(base / "sandbox/Clients/cataleg.txt", "Catàleg de mostra.\n")
+    private(base / "sandbox/Clients/Intern/notes.txt", "Notes de mostra.\n")
     for name in ("Bústia", "Projecte", "Privada", "SenseServei", "Originals"):
         (base / "sandbox" / "Studio" / name).mkdir(parents=True, mode=0o700, exist_ok=True)
     private(base / "sandbox/Studio/Originals/pressupost.txt", "Versió inicial del pressupost.\n")
@@ -57,7 +64,7 @@ def create(base, binary, port, dsn, capacity=256, separate=False):
         simultaneous=5,
         grantHours=48,
         team=team,
-        nas=dict(service="service", roots=[root], inbox=root + "/Bústia"),
+        nas=dict(service="service", roots=[root], inbox=root + "/Bústia", discoverShares=True),
         sandboxDir=str(base / "sandbox"),
         sandboxACL=acl,
         mail=dict(**{"from": "studio@example.invalid"}),

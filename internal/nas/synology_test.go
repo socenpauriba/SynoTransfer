@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -190,5 +191,90 @@ func TestDiscoverWritableShares(t *testing.T) {
 	_, err = s.WritableShares(ctx, Grant{ID: "service"})
 	if !errors.Is(err, Expired) || s.allowed("/photos/a") || !s.allowed("/Restricted/Inbox") {
 		t.Fatal("kept stale scope or lost explicit root")
+	}
+}
+
+func TestDiscoverReadOnlyShares(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.FormValue("method") != "list_share" || r.FormValue("onlywritable") != "false" || r.Header.Get("Cookie") != "id=service" {
+			t.Error("not a read-only discovery query")
+		}
+		var rows []map[string]any
+		for _, p := range []string{"/Archive", "/Archive", "/home", "/HOMES", "/Docker", "/@tmp", "/#private", "/Studio", "/studio", "/nested/share", "/broken/.."} {
+			rows = append(rows, map[string]any{"name": p[1:], "path": p, "isdir": true})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"shares": rows, "total": len(rows)}})
+	}))
+	defer server.Close()
+	s := &Synology{endpoint: server.URL, client: server.Client(), roots: []string{"/Studio/Inbox"}, discovered: []string{"/Writes"}}
+	ctx := t.Context()
+	roots, err := s.ReadableShares(ctx, Grant{ID: "service"})
+	if err != nil || len(roots) != 1 || roots[0] != "/Archive" {
+		t.Fatal("wrong readable roots", roots, err)
+	}
+	member := Grant{ID: "editor"}
+	scoped := member.WithReadRoots(roots)
+	if !s.canRead(scoped, "/Archive/a") || s.canRead(member, "/Archive/a") || s.canRead(scoped, "/Archive-old") || !s.allowed("/Writes") {
+		t.Fatal("read scope escaped the operation or overwrote the write scope")
+	}
+	if s.allowed("/Archive") || s.CanCreate(ctx, scoped, "/Archive", "file") != Denied ||
+		s.Put(ctx, scoped, "/Archive", "file", strings.NewReader("data"), 4) != Denied {
+		t.Fatal("a read-only discovery authorized a write")
+	}
+	if _, err := s.Mkdir(ctx, scoped, "/Archive", "folder"); !errors.Is(err, Denied) {
+		t.Fatal("a read-only discovery authorized a new folder")
+	}
+	if encoded, _ := json.Marshal(scoped); strings.Contains(string(encoded), "Archive") {
+		t.Fatal("dynamic scope persisted with the session")
+	}
+}
+
+func TestReadableNodesUseCanonicalPaths(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var paths []string
+		if r.Method != "POST" || r.FormValue("method") != "getinfo" || r.Header.Get("Cookie") != "id=service" ||
+			json.Unmarshal([]byte(r.FormValue("path")), &paths) != nil || len(paths) == 0 || len(paths) > 100 {
+			t.Error("invalid batch")
+			return
+		}
+		calls.Add(1)
+		var rows []map[string]any
+		for i := len(paths) - 1; i >= 0; i-- {
+			p := paths[i]
+			row := map[string]any{"name": strings.TrimPrefix(p, "/Archive/"), "path": p, "isdir": false,
+				"additional": map[string]any{"time": map[string]int{"crtime": 25}, "owner": map[string]int{"uid": 12},
+					"perm": map[string]any{"acl": map[string]bool{"read": true}}}}
+			switch p {
+			case "/Archive/0":
+				row["code"] = 407
+			case "/Archive/1":
+				row["code"] = 408
+			case "/Archive/foreign":
+				row["path"] = "/Other/foreign"
+			case "/Archive/partial":
+				continue
+			case "/Archive/expired":
+				row["code"] = 119
+			}
+			rows = append(rows, row)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"files": rows}})
+	}))
+	defer server.Close()
+	s := &Synology{endpoint: server.URL, client: server.Client()}
+	g := Grant{ID: "service"}.WithReadRoots([]string{"/Archive"})
+	var paths []string
+	for i := range 105 {
+		paths = append(paths, fmt.Sprintf("/Archive/%d", i))
+	}
+	nodes, err := s.ReadableNodes(t.Context(), g, paths)
+	if err != nil || len(nodes) != 103 || nodes[paths[0]].Read || nodes[paths[1]].Read || !nodes[paths[104]].Read || calls.Load() != 2 {
+		t.Fatalf("unexpected batch result %d, %d calls, %v", len(nodes), calls.Load(), err)
+	}
+	for p, want := range map[string]error{"/Other/hidden": Denied, "/Archive/foreign": Invalid, "/Archive/partial": Offline, "/Archive/expired": Expired} {
+		if data, err := s.ReadableNodes(t.Context(), g, []string{paths[42], p}); !errors.Is(err, want) || data != nil {
+			t.Fatalf("partial results returned for %s: %v", p, err)
+		}
 	}
 }

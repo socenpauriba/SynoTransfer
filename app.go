@@ -156,18 +156,16 @@ func (a *app) serviceGrant(ctx context.Context) (nas.Grant, error) {
 	return a.service, nil
 }
 func (a *app) checkService(ctx context.Context, p string) (nas.Grant, nas.Node, error) {
-	for attempt := 0; attempt < 2; attempt++ {
-		g, e := a.serviceGrant(ctx)
-		if e != nil {
-			return g, nas.Node{}, e
+	var grant nas.Grant
+	var node nas.Node
+	err := a.withService(ctx, func(g nas.Grant) error {
+		n, err := a.store.Stat(ctx, g, p)
+		if err == nil {
+			grant, node = g, n
 		}
-		n, e := a.store.Stat(ctx, g, p)
-		if !errors.Is(e, nas.Expired) {
-			return g, n, e
-		}
-		a.forgetService(g)
-	}
-	return nas.Grant{}, nas.Node{}, nas.Expired
+		return err
+	})
+	return grant, node, err
 }
 func (a *app) forgetService(g nas.Grant) {
 	a.smu.Lock()
@@ -177,8 +175,23 @@ func (a *app) forgetService(g nas.Grant) {
 	}
 }
 
-// Resolve extra destinations at use time. Never persist discovered shares
-// in the policy or add them to the list of publishable originals.
+// Retry a single expired service session, without retaining its folder list.
+func (a *app) withService(ctx context.Context, check func(nas.Grant) error) error {
+	for attempt := 0; attempt < 2; attempt++ {
+		g, err := a.serviceGrant(ctx)
+		if err != nil {
+			return err
+		}
+		err = check(g)
+		if !errors.Is(err, nas.Expired) {
+			return err
+		}
+		a.forgetService(g)
+	}
+	return nas.Expired
+}
+
+// Resolve extra destinations at use time, independently of source discovery.
 func (a *app) storageSettings(ctx context.Context, p string) (Settings, error) {
 	s, _, err := a.settings(ctx)
 	if err != nil || !s.AutoShares || nas.Allowed(p, a.cfg.NAS.Roots) {
@@ -190,23 +203,14 @@ func (a *app) storageSettings(ctx context.Context, p string) (Settings, error) {
 	if !ok {
 		return s, nil
 	}
-	for attempt := 0; attempt < 2; attempt++ {
-		g, e := a.serviceGrant(ctx)
-		if e != nil {
-			return s, e
+	err = a.withService(ctx, func(g nas.Grant) error {
+		roots, err := discovery.WritableShares(ctx, g)
+		if err == nil {
+			s.Receive = append(s.Receive, roots...)
 		}
-		roots, e := discovery.WritableShares(ctx, g)
-		if errors.Is(e, nas.Expired) {
-			a.forgetService(g)
-			continue
-		}
-		if e != nil {
-			return s, e
-		}
-		s.Receive = append(s.Receive, roots...)
-		return s, nil
-	}
-	return s, nas.Expired
+		return err
+	})
+	return s, err
 }
 
 // Shared delivery is confined to the exact installation inbox. Changing

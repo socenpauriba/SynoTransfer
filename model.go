@@ -48,19 +48,21 @@ type Policy struct {
 	Permanent bool     `json:"permanent"`
 }
 type Settings struct {
-	Brand      Brand             `json:"brand"`
-	Policies   map[string]Policy `json:"policies"`
-	Roots      []string          `json:"roots"`
-	Receive    []string          `json:"receive"`
-	Inbox      string            `json:"inbox"`
-	AutoShares bool              `json:"autoShares,omitempty"`
-	KeepDays   int               `json:"keepDays"`
-	AutoDelete bool              `json:"autoDelete"`
-	Provider   string            `json:"provider"`
-	MaxFile    int64             `json:"maxFile"`
-	MaxBatch   int64             `json:"maxBatch"`
-	MaxFiles   int               `json:"maxFiles"`
-	Language   string            `json:"language"`
+	Brand           Brand             `json:"brand"`
+	Policies        map[string]Policy `json:"policies"`
+	Roots           []string          `json:"roots"`
+	Receive         []string          `json:"receive"`
+	Inbox           string            `json:"inbox"`
+	AutoShares      bool              `json:"autoShares,omitempty"`
+	AutoSources     bool              `json:"autoSources,omitempty"`
+	ExcludedSources []string          `json:"excludedSources,omitempty"`
+	KeepDays        int               `json:"keepDays"`
+	AutoDelete      bool              `json:"autoDelete"`
+	Provider        string            `json:"provider"`
+	MaxFile         int64             `json:"maxFile"`
+	MaxBatch        int64             `json:"maxBatch"`
+	MaxFiles        int               `json:"maxFiles"`
+	Language        string            `json:"language"`
 }
 
 func defaults(c Config) Settings {
@@ -101,13 +103,21 @@ func (p Policy) valid() bool {
 	return true
 }
 func (a *app) validSettings(s Settings) bool {
-	if (s.AutoShares && !a.cfg.NAS.DiscoverShares) || !s.Brand.valid() || len(s.Policies) != 3 || s.KeepDays < 1 || s.KeepDays > 3650 || s.MaxFile < 1 || s.MaxFile > maxSize || s.MaxFile > s.MaxBatch ||
+	if ((s.AutoShares || s.AutoSources) && !a.cfg.NAS.DiscoverShares) || !s.Brand.valid() || len(s.Policies) != 3 || s.KeepDays < 1 || s.KeepDays > 3650 || s.MaxFile < 1 || s.MaxFile > maxSize || s.MaxFile > s.MaxBatch ||
 		s.MaxFile > a.cfg.Capacity || s.MaxBatch > 1<<52 || s.MaxFiles < 1 || s.MaxFiles > 50000 || len(s.Roots) > 100 || len(s.Receive) > 100 ||
 		!slices.Contains(a.providers(), s.Provider) || !nas.Allowed(s.Inbox, s.Receive) || !a.hasLang(s.Language) {
 		return false
 	}
 	for _, k := range []string{"send", "request", "share"} {
 		if !s.Policies[k].valid() {
+			return false
+		}
+	}
+	if len(s.ExcludedSources) > 100 {
+		return false
+	}
+	for _, p := range s.ExcludedSources {
+		if !nas.Valid(p) {
 			return false
 		}
 	}
@@ -275,6 +285,7 @@ func (a *app) settings(ctx context.Context) (Settings, int, error) {
 	// Turning discovery off at installation level also disables the saved preference.
 	if !a.cfg.NAS.DiscoverShares {
 		s.AutoShares = false
+		s.AutoSources = false
 	}
 	if err == nil && !a.validSettings(s) {
 		err = errors.New("invalid_settings")

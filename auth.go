@@ -320,7 +320,7 @@ func me(x *request) (any, error) {
 	m, _ := x.member(x.user)
 	// Only the administration endpoint advertises configured roots. Other
 	// members discover accessible paths through their personal NAS grant.
-	settings.Roots, settings.Receive = nil, nil
+	settings.Roots, settings.Receive, settings.ExcludedSources = nil, nil, nil
 	if _, _, e := x.canReceive(x, x.user, settings.Inbox, ""); e != nil {
 		settings.Inbox = ""
 	}
