@@ -205,6 +205,7 @@ func (a *app) registerAPI(mux *http.ServeMux, public bool) {
 		add("POST /api/admin", admin, updateAdmin)
 		add("POST /api/admin/resolve/{file}", admin, resolve)
 		add("POST /api/admin/mail", admin, testMail)
+		add("POST /api/admin/scan", admin, testScan)
 		add("GET /api/admin/mail/{mail}", admin, mailPreview)
 		add("GET /api/admin/metrics", admin, metrics)
 	} else {

@@ -70,6 +70,8 @@ def check(config):
             )
         ):
             raise SystemExit("Revisa la ruta i les llistes de nas.directory.")
+    if "virusTotal" in config and config["virusTotal"] != {"keyFile": base + "virustotal.key"}:
+        raise SystemExit("Revisa la ruta de virusTotal.keyFile.")
     smtp, ses = config["mail"].get("smtp", {}), config["mail"].get("ses", {})
     for key, name in [
         (config["databaseFile"], "database"),
@@ -110,6 +112,8 @@ def create(config, directory, uid, gid, ask=prompt):
                 "SecretAccessKey": ask("Clau secreta d’Amazon SES"),
             }
         )
+    if "virusTotal" in config:
+        data["virustotal.key"] = ask("Clau de l’API de VirusTotal")
     directory.mkdir(mode=0o700)
     for sub in ("app", "spool", "db"):
         (directory / sub).mkdir(mode=0o700)

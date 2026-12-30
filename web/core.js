@@ -259,6 +259,16 @@ export function applyBrand(brand, root = document.documentElement) {
   )
 }
 export const art = (b) => (b?.art ? mediaUrl(b.art) : '/assets/flight.svg')
+// Unknown files and failed lookups must never read as clean.
+export function scanNote(f, report = false) {
+  if (!f.scan) return ''
+  const key = 'scan_' + f.scan
+  const link =
+    report && f.scan === 'flagged'
+      ? `<br><a href="https://www.virustotal.com/gui/file/${esc(f.digest)}" target="_blank" rel="noopener noreferrer">${t('scanReport')}</a>`
+      : ''
+  return `<small>${esc(t(key, { n: format(f.scanHits || 0) }))}${link}</small>`
+}
 export const field = (key, inner, hint = '') =>
   `<label class="field"><span>${esc(t(key))}</span>${inner}${hint ? `<small>${esc(hint)}</small>` : ''}</label>`
 export const check = (name, key, v = false) =>

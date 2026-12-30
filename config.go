@@ -73,6 +73,10 @@ type Config struct {
 	SandboxDir string                       `json:"sandboxDir"`
 	SandboxACL map[string]map[string]string `json:"sandboxACL"`
 	Mail       MailConfig                   `json:"mail"`
+	VirusTotal *VirusTotalConfig            `json:"virusTotal,omitempty"`
+}
+type VirusTotalConfig struct {
+	KeyFile string `json:"keyFile"`
 }
 type MailConfig struct {
 	From string `json:"from"`
@@ -155,6 +159,9 @@ func (c *Config) validate() error {
 	}
 	if !filepath.IsAbs(c.Staging) || filepath.Clean(c.Staging) != c.Staging || c.Staging == "/" || c.MasterKeyFile == "" || c.DatabaseFile == "" {
 		return errors.New("invalid_paths")
+	}
+	if c.VirusTotal != nil && c.VirusTotal.KeyFile == "" {
+		return errors.New("invalid_virustotal")
 	}
 	if c.Mode != "synology" && c.Mode != "sandbox" {
 		return errors.New("invalid_backend")

@@ -19,8 +19,9 @@ class Installation(unittest.TestCase):
         private = self.root / "private"
         self.spec["mail"]["smtp"].update(host="mail.example.org", user="sender")
         self.spec["mail"]["ses"]["region"] = "eu-west-1"
+        self.spec["virusTotal"] = {"keyFile": "/run/synotransfer/virustotal.key"}
         configure.create(self.spec, private, self.uid, self.gid, lambda _: "example-credential")
-        for key in ["master", "nas", "smtp", "ses", "database"]:
+        for key in ["master", "nas", "smtp", "ses", "database", "virustotal"]:
             path = private / "app" / (key + ".key")
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertNotIn("example-credential", (private / "app/config.local.json").read_text())
@@ -34,6 +35,12 @@ class Installation(unittest.TestCase):
         self.spec["nas"]["service"] = "editor"
         with self.assertRaises(SystemExit):
             configure.check(self.spec)
+
+    def test_virustotal_key_path(self):
+        for value in (None, {}, {"keyFile": "/tmp/virustotal.key"}):
+            self.spec["virusTotal"] = value
+            with self.assertRaises(SystemExit):
+                configure.check(self.spec)
 
     def test_optional_permissions_require_booleans(self):
         for key in ("discoverShares", "sharedInbox"):

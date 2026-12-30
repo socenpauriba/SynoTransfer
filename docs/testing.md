@@ -10,6 +10,10 @@ Al perfil de proves, l’administrador i el compte de servei tenen accés de lec
 
 Les [proves dels originals](../originals_test.go) comproven les altes de carpetes sense reinici i la retirada de permisos durant una baixada. Les [proves del connector](../internal/nas/synology_test.go) simulen File Station. Per validar una instal·lació real, repeteix el recorregut amb una carpeta de proves i comprova l’enllaç després de retirar l’accés a cadascun dels comptes per separat.
 
+## Detecció de malware
+
+Les [proves de detecció](../scan_test.go) simulen les respostes de VirusTotal. Comproven la retenció, l’autorització, les quotes i les fallades del servei. Per consultar el servei real amb el fitxer de prova EICAR, indica la ruta d’una clau a `ST_VIRUSTOTAL_KEY_FILE` i executa `go test -run TestLiveVirusTotal .`. Es gasten dues consultes i no es puja cap fitxer.
+
 ## Lliuraments privats
 
 Les [proves de recepció](../received_test.go) comproven la bústia de correu local, els lots amb resultats diferents, la represa de la cua i els permisos. Proven les baixades parcials, els ZIP amb subcarpetes i els fitxers desats abans de l’actualització. També retiren la sessió i els permisos durant la lectura per comprovar que s’atura la transmissió.

@@ -27,6 +27,7 @@ import {
   report,
   copy,
   confirmBox,
+  scanNote,
   dialog,
 } from './core.js'
 import { manager } from './transfer.js'
@@ -170,7 +171,7 @@ export async function details({ root, id, me, tab, head, stateLabel, render }) {
   if (transfer) {
     if (!draft) {
       $('#queue', root).innerHTML =
-        `<h2>${t('files')}</h2>${files.map((f) => `<div class="file-line">${icon('file')}<span>${esc(f.name)}</span><small>${t(f.state)} (${bytes(f.size)})</small></div>`).join('')}`
+        `<h2>${t('files')}</h2>${files.map((f) => `<div class="file-line">${icon('file')}<span>${esc(f.name)}${scanNote(f)}</span><small>${t(f.state)} (${bytes(f.size)})</small></div>`).join('')}`
       return
     }
     const go = $('[data-publish]', root)
@@ -321,7 +322,7 @@ function watchReceipts(root, route, initial, me, render, batch = '') {
         .map(
           (f) => `<div class="file-line" data-phase="${f.state}">
         ${icon(f.state === 'saved' ? 'check' : f.reason ? 'alert' : 'clock')}<span>${esc(f.name)}
-         ${f.reason ? `<small>${esc(t(f.reason))}</small>` : ''}</span>
+         ${f.reason && f.reason !== 'malware' ? `<small>${esc(t(f.reason))}</small>` : ''}${scanNote(f)}</span>
         <small>${f.state === 'uploading' && !f.position ? t('waitingForBytes') : t(f.state)}${f.state === 'uploading' && f.position ? ' ' + format(Math.floor((f.position * 100) / f.size)) + '%' : ''} (${bytes(f.size)})</small>
         ${owner && f.state === 'saved' ? receiptButtons(f) : ''}</div>`,
         )

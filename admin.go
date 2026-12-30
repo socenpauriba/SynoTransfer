@@ -79,7 +79,7 @@ func adminInfo(x *request) (any, error) {
 		}
 		mails = append(mails, obj{"id": key, "kind": kind, "provider": provider, "status": status, "created": created, "attempts": attempts, "preview": preview})
 	}
-	return obj{"settings": st, "directory": x.directoryInfo(), "revision": rev, "limits": x.cfg.NAS.Roots, "canDiscover": x.cfg.NAS.DiscoverShares, "sharedInbox": x.cfg.NAS.SharedInbox && st.Inbox == x.cfg.NAS.Inbox, "capacity": x.cfg.Capacity, "pending": visible, "pendingLinks": contexts, "restricted": len(files) - len(visible), "providers": x.providers(), "mail": mails, "from": x.cfg.Mail.From}, rows.Err()
+	return obj{"settings": st, "directory": x.directoryInfo(), "revision": rev, "limits": x.cfg.NAS.Roots, "canScan": x.scanner != nil, "canDiscover": x.cfg.NAS.DiscoverShares, "sharedInbox": x.cfg.NAS.SharedInbox && st.Inbox == x.cfg.NAS.Inbox, "capacity": x.cfg.Capacity, "pending": visible, "pendingLinks": contexts, "restricted": len(files) - len(visible), "providers": x.providers(), "mail": mails, "from": x.cfg.Mail.From}, rows.Err()
 }
 func updateAdmin(x *request) (any, error) {
 	var in struct {
@@ -122,7 +122,7 @@ func resolve(x *request) (any, error) {
 		return nil, forbidden
 	}
 	var in struct{ Action string }
-	if x.read(&in) != nil || (in.Action != "approve" && in.Action != "check") {
+	if x.read(&in) != nil || (in.Action != "approve" && in.Action != "check" && in.Action != "discard") {
 		return nil, invalid
 	}
 	f, e := scanFile(x.db.QueryRowContext(x, "SELECT "+fileColumns+" FROM files WHERE id=$1", key))
@@ -143,8 +143,12 @@ func resolve(x *request) (any, error) {
 		var r sql.Result
 		var err error
 		if in.Action == "approve" && f.State == "pending" && !f.Attempted {
-			r, err = tx.ExecContext(x, `UPDATE files SET approver=$1,state='verifying',reason='',retry_at=now(),changed=now(),retries=0,notified=false,warned=NULL,pending_since=NULL
+			r, err = tx.ExecContext(x, `UPDATE files SET approver=$1,state='verifying',reason='',retry_at=now(),changed=now(),retries=0,notified=false,warned=NULL,pending_since=NULL,
+   scan=CASE WHEN reason='malware' THEN 'accepted' ELSE scan END
    WHERE id=$2 AND state='pending' AND NOT attempted AND NOT purged`, x.user, f.ID)
+		} else if in.Action == "discard" && f.State == "pending" && !f.Attempted && f.Reason == "malware" {
+			r, err = tx.ExecContext(x, `UPDATE files SET state='expired',changed=now(),pending_since=NULL
+   WHERE id=$1 AND state='pending' AND reason='malware' AND NOT attempted AND NOT purged`, f.ID)
 		} else if in.Action == "check" && f.State == "uncertain" && f.Attempted {
 			r, err = tx.ExecContext(x, "UPDATE files SET retry_at=now() WHERE id=$1 AND state='uncertain' AND attempted AND NOT purged", f.ID)
 		} else {
@@ -160,6 +164,10 @@ func resolve(x *request) (any, error) {
 	})
 	if e == nil {
 		wake(x.workerWake)
+		if in.Action == "discard" {
+			// Maintenance retries if the staged copy cannot be removed now.
+			_ = x.purge(x, f.ID)
+		}
 	}
 	return obj{"ok": true}, e
 }
