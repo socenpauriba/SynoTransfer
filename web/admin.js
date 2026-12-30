@@ -22,6 +22,7 @@ import {
   problem,
   report,
   confirmBox,
+  scanNote,
   setLang,
 } from './core.js'
 import { brandEditor } from './brand.js'
@@ -140,6 +141,16 @@ function policyEditor(s) {
     })
     .join('')}`
 }
+function scanEditor(s, available) {
+  return `<section class="stack policy"><h2>${t('scanHeading')}</h2>${
+    available
+      ? `<p class="muted">${t('scanHint')}</p>
+  ${check('scanIncoming', 'scanIncoming', !s.skipIncomingScan)}
+  ${check('scanOutgoing', 'scanOutgoing', s.scanOutgoing)}
+  <div>${button('check', 'scanTest', 'data-scan-test')}</div>`
+      : `<p class="muted">${t('scanDisabled')}</p>`
+  }</section>`
+}
 function directoryStatus(d) {
   const heading = `<h2>${t('directoryHeading')}</h2>`
   if (!d) return heading + `<p class="muted">${t('directoryManual')}</p>`
@@ -234,7 +245,11 @@ export async function adminPage(ctx) {
       ed = brandEditor($('#general-brand', root), s.brand, null)
       break
     case 'policies':
-      form.innerHTML = policyEditor(s) + submit()
+      form.innerHTML = policyEditor(s) + scanEditor(s, data.canScan) + submit()
+      bind(root, 'scan-test', async () => {
+        await api('/api/admin/scan', {})
+        toast(t('scanWorks'))
+      })
       for (const kind of ['send', 'request', 'share']) {
         const selection = form.elements[kind + 'Default']
         const setChoices = () => {
@@ -284,11 +299,18 @@ export async function adminPage(ctx) {
            f,
            i,
          ) => `<div class="pending-row"><div><a href="#links/${f.link}">${esc(f.name)}</a><small>${esc(data.pendingLinks[f.link].title)}<br>${icon('folder', 15)} ${esc(data.pendingLinks[f.link].destination)}</small><small>${t(f.state)} (${bytes(f.size)})<br>${date(f.changed, true)}${f.pendingSince && f.state === 'pending' ? `<br>${t(s.autoDelete ? 'earliestCleanup' : 'reviewBy', { date: date(new Date(f.pendingSince).getTime() + s.keepDays * 86400000, true) })}` : ''}</small></div>
-   <span>${t(f.reason === 'grant_expired' ? 'ownerGrant' : f.reason === 'denied' ? 'ownerDenied' : f.reason)}</span>${f.state === 'error' ? '' : button('check', f.state === 'uncertain' ? 'checkNow' : 'approveDelivery', `data-resolve="${i}"`)}</div>`,
+   <span>${t(f.reason === 'grant_expired' ? 'ownerGrant' : f.reason === 'denied' ? 'ownerDenied' : f.reason === 'malware' ? 'scanReview' : f.reason)}${scanNote(f, true)}</span><div class="actions">${f.state === 'error' ? '' : button('check', f.state === 'uncertain' ? 'checkNow' : 'approveDelivery', `data-resolve="${i}"`)}${f.reason === 'malware' ? button('close', 'scanDiscard', `data-discard="${i}"`, 'ghost text-danger') : ''}</div></div>`,
        )
        .join('') || `<div class="empty-text">${t('noPending')}</div>`
    }`
       bind(root, 'refresh', render)
+      bind(root, 'discard', async (i) => {
+        const f = data.pending[i]
+        if (!(await confirmBox(t('scanDiscardTitle'), t('scanDiscardHint', { name: f.name }), 'scanDiscard'))) return
+        await api('/api/admin/resolve/' + f.id, { action: 'discard' })
+        await render()
+        toast(t('scanDiscarded'))
+      })
       bind(root, 'resolve', async (i) => {
         const f = data.pending[i],
           action = f.state === 'uncertain' ? 'check' : 'approve'
@@ -323,6 +345,10 @@ export async function adminPage(ctx) {
           permanent: !!input[kind + 'Permanent'],
         }
       }
+    }
+    if (section === 'policies' && data.canScan) {
+      next.skipIncomingScan = !input.scanIncoming
+      next.scanOutgoing = !!input.scanOutgoing
     }
     if (section === 'storage') {
       const paths = (s) =>

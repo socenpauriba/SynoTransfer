@@ -132,6 +132,25 @@ func (a *app) process(ctx context.Context, f *File) {
 		a.reconcile(ctx, l, f)
 		return
 	}
+	s, _, e := a.settings(ctx)
+	if e != nil {
+		a.finish(f, "retry", "offline")
+		return
+	}
+	scans := a.scans(s, l)
+	ask := scans && pendingScan(l, f)
+	if ask {
+		// Take a turn before reading the file, so a busy queue does no work.
+		wait, ok := a.scanner.turn(f.ID)
+		if wait > 0 {
+			a.postpone(ctx, f, wait)
+			return
+		}
+		if !ok {
+			f.markUnscanned()
+			ask = false
+		}
+	}
 	if e = a.verify(ctx, f); e != nil {
 		if errors.Is(e, badContent) {
 			a.finish(f, "error", "checksum")
@@ -139,6 +158,20 @@ func (a *app) process(ctx context.Context, f *File) {
 			a.finish(f, "error", "spool_lost")
 		} else {
 			a.finish(f, "retry", "offline")
+		}
+		return
+	}
+	if ask {
+		if wait := a.checkHash(ctx, f); wait > 0 {
+			a.postpone(ctx, f, wait)
+			return
+		}
+	}
+	if scans && f.Scan == "flagged" {
+		if l.Kind == "send" {
+			a.finish(f, "error", "malware_send")
+		} else {
+			a.finish(f, "pending", "malware")
 		}
 		return
 	}
@@ -382,9 +415,9 @@ func (a *app) finish(f *File, state, reason string) {
 	}
 	err := transact(ctx, a.db, func(tx *sql.Tx) error {
 		r, e := tx.ExecContext(ctx, `UPDATE files SET state=$1,reason=$2,changed=now(),retry_at=$3,retries=$4,receipt=$5,attempted=$6,
-   lease_until=NULL,notified=CASE WHEN $1='saved' THEN false ELSE notified END,saved_identity=$8,saved_revision=$9,
+   lease_until=NULL,notified=CASE WHEN $1='saved' THEN false ELSE notified END,saved_identity=$8,saved_revision=$9,scan=$10,scan_hits=$11,
    pending_since=CASE WHEN $1 IN ('pending','uncertain') THEN COALESCE(pending_since,now()) ELSE NULL END
-   WHERE id=$7 AND state='delivering'`, state, reason, retry, f.Retries, receipt, f.Attempted, f.ID, f.SavedIdentity, f.SavedRevision)
+   WHERE id=$7 AND state='delivering'`, state, reason, retry, f.Retries, receipt, f.Attempted, f.ID, f.SavedIdentity, f.SavedRevision, f.Scan, f.ScanHits)
 		if e != nil {
 			return e
 		}

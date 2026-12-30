@@ -124,3 +124,29 @@ Check `/healthz` on each host. When signed out, expect 401 at `/team/api/me` on 
 ## Email
 
 The test inbox captures messages locally. HTTPS installations need a working provider for email invitations and access codes. Configure an authorized sender in `mail.from`. For SMTP, set the host, port and `tls` or `starttls`. For Amazon SES, set the region and provide credentials for [SES v2 SendEmail](https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html) during setup. In the admin dashboard, send a test to an authorized mailbox and verify delivery before enabling the provider.
+
+## Malware detection
+
+SynoTransfer can look up the SHA-256 fingerprint of each file on [VirusTotal](https://docs.virustotal.com/reference/file-info). It sends only the fingerprint. File contents, names and sender details stay on your server.
+
+1. Create a VirusTotal account and copy the API key from your profile.
+2. Save it on a single line in `private/app/virustotal.key`, with mode `600` and the same owner as the other keys.
+3. Add this block at the top level of `private/app/config.local.json`. For a new installation, add it to `installation.json` and `configure.py` will ask for the key.
+
+```json
+"virusTotal": {"keyFile": "/run/synotransfer/virustotal.key"}
+```
+
+4. Restart the `app` service when no transfers are running. Test the connection under **Administration → Policies**.
+
+Once the key is configured, incoming files are checked. Checks on files you upload to send have their own setting, which is off by default. Originals shared from the NAS are not checked.
+
+| Result | Incoming files | Files to send |
+|---|---|---|
+| Any engine detects a threat | Held under pending deliveries. An administrator can open the report, then approve or discard the file. | Blocked. Create the transfer again without the file. |
+| Unknown to VirusTotal | Delivered and marked as unknown. | Accepted and marked as unknown. |
+| Lookup failed | Delivered and marked as not checked. | Accepted and marked as not checked. |
+
+A fingerprint only identifies files that VirusTotal has already seen. An unknown file can contain malware, including a variant of a known sample. Keep antivirus software on the computers that open the files.
+
+The [public key](https://docs.virustotal.com/reference/public-vs-premium-api) allows 4 lookups a minute and 500 a day. VirusTotal forbids its use in commercial products or services and in business workflows that do not contribute new files. SynoTransfer waits 16 seconds between lookups, so a batch of 100 files can take about 27 minutes. Files that would wait longer than two hours are delivered without a check. After two consecutive failures, lookups pause for ten minutes and deliveries continue.

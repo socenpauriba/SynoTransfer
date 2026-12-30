@@ -56,13 +56,16 @@ type Settings struct {
 	AutoShares      bool              `json:"autoShares,omitempty"`
 	AutoSources     bool              `json:"autoSources,omitempty"`
 	ExcludedSources []string          `json:"excludedSources,omitempty"`
-	KeepDays        int               `json:"keepDays"`
-	AutoDelete      bool              `json:"autoDelete"`
-	Provider        string            `json:"provider"`
-	MaxFile         int64             `json:"maxFile"`
-	MaxBatch        int64             `json:"maxBatch"`
-	MaxFiles        int               `json:"maxFiles"`
-	Language        string            `json:"language"`
+	// Incoming files are checked unless an administrator opts out.
+	SkipIncomingScan bool   `json:"skipIncomingScan,omitempty"`
+	ScanOutgoing     bool   `json:"scanOutgoing,omitempty"`
+	KeepDays         int    `json:"keepDays"`
+	AutoDelete       bool   `json:"autoDelete"`
+	Provider         string `json:"provider"`
+	MaxFile          int64  `json:"maxFile"`
+	MaxBatch         int64  `json:"maxBatch"`
+	MaxFiles         int    `json:"maxFiles"`
+	Language         string `json:"language"`
 }
 
 func defaults(c Config) Settings {

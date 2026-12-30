@@ -91,6 +91,32 @@ Deixa el proveïdor en mode de proves fins que hagis verificat el remitent i una
 
 Des del tauler d’administració, tria el proveïdor, envia una prova a l’adreça de l’administrador i comprova-la abans de desar el canvi. El tauler diferencia els missatges acceptats dels que han fallat o tenen un resultat incert.
 
+## Detecció de malware
+
+SynoTransfer pot consultar l’empremta SHA-256 de cada fitxer a [VirusTotal](https://docs.virustotal.com/reference/file-info). Només envia l’empremta. El contingut, el nom i les dades de qui l’ha pujat es queden al servidor.
+
+1. Crea un compte a VirusTotal i copia la clau de l’API del teu perfil.
+2. Desa-la en una sola línia a `private/app/virustotal.key`, amb permisos `600` i el mateix propietari que la resta de claus.
+3. Afegeix aquest bloc al primer nivell de `private/app/config.local.json`. En una instal·lació nova, posa’l a `installation.json` i `configure.py` et demanarà la clau.
+
+```json
+"virusTotal": {"keyFile": "/run/synotransfer/virustotal.key"}
+```
+
+4. Reinicia el servei `app` quan no hi hagi transferències en curs. A **Administració → Polítiques**, prova la connexió.
+
+Amb la clau configurada es comproven els fitxers rebuts. La comprovació dels fitxers que puges per enviar s’activa a part. Els originals que comparteixes des del NAS no es comproven.
+
+| Resultat | Fitxers rebuts | Fitxers per enviar |
+|---|---|---|
+| Algun motor hi detecta una amenaça | Queda retingut a **Lliuraments pendents**. Un administrador en pot obrir l’informe, autoritzar-lo o descartar-lo. | Es bloqueja. Cal tornar a crear l’enviament sense aquest fitxer. |
+| VirusTotal no el coneix | Es lliura i s’indica que és desconegut. | S’accepta i s’indica que és desconegut. |
+| No s’ha pogut comprovar | Es lliura i s’indica que no s’ha comprovat. | S’accepta i s’indica que no s’ha comprovat. |
+
+L’empremta només identifica fitxers que VirusTotal ja ha vist. Un fitxer desconegut pot contenir malware, també si és una variant d’un de conegut. Mantén l’antivirus dels ordinadors que obren el material.
+
+La [clau pública](https://docs.virustotal.com/reference/public-vs-premium-api) admet 4 consultes per minut i 500 al dia, i no es pot fer servir en productes o serveis comercials ni en processos d’empresa que no aportin fitxers nous. SynoTransfer espera 16 segons entre consultes, de manera que un lot de 100 fitxers pot trigar uns 27 minuts. Els fitxers que haurien d’esperar més de dues hores es lliuren sense comprovar. Si el servei falla dues vegades seguides, les consultes s’aturen deu minuts i els lliuraments continuen.
+
 ## Execució nativa
 
 Si tens el codi font, executa `make all` des de l’arrel. Si disposes d’un paquet compilat, verifica els resums de `SHA256SUMS` amb `sha256sum -c SHA256SUMS` a Linux o `shasum -a 256 -c SHA256SUMS` a macOS des de la carpeta que conté tots els paquets. Comprova la procedència del fitxer de resums per separat. Els resums detecten canvis però no identifiquen qui els ha generat.

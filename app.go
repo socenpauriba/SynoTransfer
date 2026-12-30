@@ -36,6 +36,7 @@ type app struct {
 	workMu     sync.Mutex
 	folderMu   sync.Mutex
 	active     map[string]struct{}
+	scanner    *hashScanner
 	sendMail   func(context.Context, string, Message) (string, error)
 }
 
@@ -60,6 +61,15 @@ func initApp(ctx context.Context, c Config) (a *app, err error) {
 	}()
 	if e = instance.loadLang(); e != nil {
 		return nil, e
+	}
+	if c.VirusTotal != nil {
+		secret, e := readSecret(c.VirusTotal.KeyFile)
+		if e != nil {
+			return nil, errors.New("virustotal_key_unavailable")
+		}
+		if instance.scanner, e = newHashScanner(secret); e != nil {
+			return nil, e
+		}
 	}
 	if e = os.MkdirAll(c.Staging, 0700); e != nil {
 		return nil, e

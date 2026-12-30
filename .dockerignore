@@ -102,6 +102,7 @@
 !locales/ca/panel.json
 !locales/ca/proof.json
 !locales/ca/retention.json
+!locales/ca/scan.json
 !locales/ca/transfer.json
 !locales/en/access.json
 !locales/en/admin.json
@@ -111,6 +112,7 @@
 !locales/en/panel.json
 !locales/en/proof.json
 !locales/en/retention.json
+!locales/en/scan.json
 !locales/en/transfer.json
 !mail.go
 !main.go
@@ -123,6 +125,7 @@
 !migrations/006_reservations.sql
 !migrations/007_received.sql
 !migrations/008_directory.sql
+!migrations/009_scan.sql
 !model.go
 !originals.go
 !originals_test.go
@@ -133,6 +136,8 @@
 !public.go
 !received.go
 !received_test.go
+!scan.go
+!scan_test.go
 !scripts/backup.py
 !scripts/check_source.py
 !scripts/compose

@@ -16,6 +16,7 @@ El servidor admet una instància activa per base de dades i espai temporal. Si p
 | Confirmació incerta | Fes servir la comprovació de destinació. Si el contingut no coincideix o la destinació és ambigua, el servei conserva el temporal. Evita repetir l’escriptura. |
 | Disc ple | Redueix les noves reserves o allibera espai extern a la cua. Les pujades en espera es reprenen soles si la pestanya continua oberta. |
 | Autorització del NAS caducada | Demana a la persona titular que torni a entrar. En una [sol·licitud sense caducitat](beta.md#caducitat-dels-enllaços), es tornen a comprovar automàticament els lliuraments aturats només per aquest motiu si encara no s’havia intentat escriure el fitxer. Revisa la resta a Lliuraments pendents. |
+| Possible malware | Obre l’informe de VirusTotal des de Lliuraments pendents i confirma l’origen amb qui ha enviat el fitxer. Si no te’n refies, descarta’l per esborrar-ne la còpia temporal. Mentre estigui pendent no arriba a la carpeta del NAS. Consulta els [resultats i els límits de la comprovació](installation.md#detecció-de-malware). |
 | Correu incert | Comprova els registres del proveïdor abans d’enviar un altre missatge. El correu té una cua independent. Un error de correu no repeteix el lliurament d’un fitxer. |
 | Pèrdua del segon factor | Verifica la identitat de la persona fora de l’aplicació. Executa `scripts/compose run --rm app reset-factor NOM`. Es retiren les sessions i es demana una configuració nova al següent accés. |
 

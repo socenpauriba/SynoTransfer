@@ -47,13 +47,15 @@ type File struct {
 	Purged        bool       `json:"-"`
 	SavedIdentity string     `json:"-"`
 	SavedRevision string     `json:"-"`
+	Scan          string     `json:"scan,omitempty"`
+	ScanHits      int        `json:"scanHits,omitempty"`
 }
 
-const fileColumns = `id,link,batch,who,name,size,fingerprint,position,state,digest,receipt,reason,created,changed,retries,destination,attempted,pending_since,approver,purged,proof,reserved,saved_identity,saved_revision`
+const fileColumns = `id,link,batch,who,name,size,fingerprint,position,state,digest,receipt,reason,created,changed,retries,destination,attempted,pending_since,approver,purged,proof,reserved,saved_identity,saved_revision,scan,scan_hits`
 
 func scanFile(row scanner) (f File, e error) {
 	e = row.Scan(&f.ID, &f.Link, &f.Batch, &f.Who, &f.Name, &f.Size, &f.Fingerprint, &f.Position, &f.State, &f.Digest, &f.Receipt, &f.Reason,
-		&f.Created, &f.Changed, &f.Retries, &f.Destination, &f.Attempted, &f.Pending, &f.Approver, &f.Purged, &f.Proof, &f.Reserved, &f.SavedIdentity, &f.SavedRevision)
+		&f.Created, &f.Changed, &f.Retries, &f.Destination, &f.Attempted, &f.Pending, &f.Approver, &f.Purged, &f.Proof, &f.Reserved, &f.SavedIdentity, &f.SavedRevision, &f.Scan, &f.ScanHits)
 	return
 }
 func collectFiles(ctx context.Context, db dbOps, filter string, args ...any) ([]File, error) {
@@ -303,7 +305,7 @@ func createBatch(x *request) (any, error) {
 	}
 	wake(x.workerWake)
 	list, e := collectFiles(x, x.db, "batch=$1 AND who=$2", batch, actor)
-	return obj{"id": batch, "files": list, "chunkSize": chunkSize, "closed": closed}, e
+	return obj{"id": batch, "files": x.redact(list), "chunkSize": chunkSize, "closed": closed}, e
 }
 func filesList(x *request) (any, error) {
 	if x.public {
@@ -311,7 +313,7 @@ func filesList(x *request) (any, error) {
 			return nil, forbidden
 		}
 		rows, e := collectFiles(x, x.db, "link=$1 AND who=$2", x.id(), x.visitor)
-		return obj{"files": rows, "active": x.link.live(), "closed": x.link.requestsClosed()}, e
+		return obj{"files": x.redact(rows), "active": x.link.live(), "closed": x.link.requestsClosed()}, e
 	}
 	l, e := getLink(x, x.db, x.id(), false)
 	if e != nil || !x.canInspect(l) {
